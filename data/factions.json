@@ -4454,7 +4454,6 @@
                 "artwork": "dread",
                 "setup_color": "red",
                 "community": true,
-                "class_badges": true,
                 "abilities": [
                         "call_to_arms",
                         "bloodlust",
