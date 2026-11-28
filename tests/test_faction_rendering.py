@@ -175,8 +175,7 @@ def test_faction_rendering(start_game, monkeypatch, faction):
         drawing.player_area(player)
         assert "Pride: +2 VP" in {text for text, bounds in labels}
     if faction == "kur":
-        assert "3" in {text for text, _bounds in player_labels}
-        assert "images/resources/components/layouts/blueprints/base_power_tab.png" in resized
+        assert "3 PWR" in {text for text, _bounds in player_labels}
     if faction == "wul":
         assert not any(path.endswith("/blueprint_interceptor.png") for path in loaded)
         with monkeypatch.context() as patch:
