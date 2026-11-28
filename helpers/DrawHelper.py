@@ -1055,7 +1055,7 @@ class DrawHelper:
                 if not os.path.exists(path):
                     path = f"images/resources/components/technology/rare/tech_{tech_name}.png"
                 tile = self.use_image(path)
-                context.paste(tile, (origin[0] + int((cx - crop[0]) * scale) - 8, origin[1] + int((cy - crop[1]) * scale) - 8),
+                context.paste(tile, (origin[0] + int((cx - crop[0]) * scale) + 2, origin[1] + int((cy - crop[1]) * scale) + 6),
                               mask=tile)
             return
         context.paste(tray, origin)
@@ -1474,6 +1474,12 @@ class DrawHelper:
                 is_phase_module = counter in PlayerHelper.get_phase_module_slots(
                     player, "dread" if shipType == "dreadnought" else shipType)
                 if part == "empty" and not is_phase_module:
+                    # a board can print a reminder in an empty slot (the Dread Armada's lost power)
+                    if shipType in FactionData.BY_NAME.get(player["name"], {}).get("empty_slot_marker", []):
+                        marker = self.use_resized_image(
+                            f"images/resources/components/factions/{FactionData.artwork_name(player['name'])}_empty_slot.png",
+                            (square_size, square_size + 8))
+                        context.paste(marker, (slot_x, slot_y))
                     continue
                 part_details = part_data.get(part)
                 partName = part_details["name"].lower().replace(" ", "_") if part_details else part

@@ -4451,6 +4451,7 @@
         },
         "dre": {
                 "name": "Dread Armada",
+                "empty_slot_marker": ["interceptor", "cruiser", "starbase"],
                 "artwork": "dread",
                 "setup_color": "red",
                 "community": true,
