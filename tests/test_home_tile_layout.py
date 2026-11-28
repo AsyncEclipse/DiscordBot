@@ -13,7 +13,7 @@ import json
 
 import numpy as np
 import pytest
-from PIL import Image, ImageFont
+from PIL import Image, ImageFilter, ImageFont
 
 from helpers import FactionData
 from helpers.ImageCache import ImageCacheHelper
@@ -96,6 +96,11 @@ def test_units_keep_their_space_on_the_home_tile(faction):
              for kind in UNITS}
     squares = square_boxes(tile, shape)
     number = number_box(tile, shape)
+    if tile.get("number_snap"):
+        # neighbouring hexes overlap the art's rim, so keep the number 40px inside it
+        inner = np.array(Image.fromarray(printed.astype("uint8") * 255).filter(ImageFilter.MinFilter(81))) > 0
+        clipped = int((number & ~inner).sum())
+        assert clipped == 0, f"{sector_id}: the sector number runs {clipped}px into the tile's rim"
 
     for kind, cell in cells.items():
         off_tile = int((cell & ~printed).sum())

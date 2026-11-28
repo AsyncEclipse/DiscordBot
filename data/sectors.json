@@ -7177,7 +7177,7 @@
     "gcds": 0,
     "warp": 0,
     "type": "home",
-    "number_snap": [860, 430]
+    "number_snap": [760, 430]
   },
   "257": {
     "owner": 0,
@@ -7224,6 +7224,6 @@
     "gcds": 0,
     "warp": 0,
     "type": "home",
-    "number_snap": [870, 420]
+    "number_snap": [765, 420]
   }
 }
