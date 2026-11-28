@@ -1536,6 +1536,8 @@ class DrawHelper:
         for index, ship in enumerate(["int", "cru", "drd", "sb"]):
             if ship == "int" and not player.get("interceptor_parts"):
                 continue
+            if FactionData.BY_NAME.get(player["name"], {}).get("class_badges"):
+                break  # the class images carry the base stats as a badge, as the board prints them
             ship_key = PlayerHelper.blueprint_key(ship)
             chips = []
             if player.get(f"base_{ship_key}_comp", 0):
