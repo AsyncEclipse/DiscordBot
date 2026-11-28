@@ -1022,7 +1022,6 @@
                 "name": "Planta",
                 "artwork": "planta",
                 "setup_color": "green",
-                "class_badges": true,
                 "abilities": [
                         "population_destroyed_in_combat"
                 ],
