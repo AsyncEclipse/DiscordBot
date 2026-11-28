@@ -1479,7 +1479,7 @@ class DrawHelper:
                         marker = self.use_resized_image(
                             f"images/resources/components/factions/{FactionData.artwork_name(player['name'])}_empty_slot.png",
                             (square_size, square_size + 8))
-                        context.paste(marker, (slot_x, slot_y))
+                        context.paste(marker, (slot_x, slot_y), mask=marker)
                     continue
                 part_details = part_data.get(part)
                 partName = part_details["name"].lower().replace(" ", "_") if part_details else part
