@@ -1542,9 +1542,16 @@ class DrawHelper:
                 chips.append(f"+{player[f'base_{ship_key}_comp']} CMP")
             if player.get(f"base_{ship_key}_hull", 0):
                 chips.append(f"+{player[f'base_{ship_key}_hull']} HULL")
-            if player.get(f"base_{ship_key}_nrg", 0):
-                chips.append(f"{player[f'base_{ship_key}_nrg']} PWR")
             origin_x = 2250 + 550 * index + (161 if ship == "sb" else 0) + 16
+            if player.get(f"base_{ship_key}_nrg", 0):
+                # the board's winged power tab, with the blueprint's base power in it
+                tab = self.use_resized_image("images/resources/components/layouts/blueprints/base_power_tab.png",
+                                             (150, 56))
+                tab_x, tab_y = origin_x + 150, 458
+                context.alpha_composite(tab.convert("RGBA"), (tab_x, tab_y))
+                draw.text((tab_x + 62, tab_y + 28), str(player[f"base_{ship_key}_nrg"]), (255, 255, 255),
+                          font=ImageFont.truetype("images/resources/arial.ttf", size=30), anchor="mm",
+                          stroke_width=2, stroke_fill=(0, 0, 0))
             for chip_index, chip in enumerate(chips):
                 x = origin_x + chip_index * 78
                 y = 470
