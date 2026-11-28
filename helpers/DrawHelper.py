@@ -1532,25 +1532,6 @@ class DrawHelper:
             process_parts(player["starbase_parts"], sbCoord,referenceX,sizeOfSquare,"starbase", slot_cells.get("sb"))
 
         draw = ImageDraw.Draw(context)
-        chip_font = ImageFont.truetype("images/resources/arial.ttf", size=15)
-        for index, ship in enumerate(["int", "cru", "drd", "sb"]):
-            if ship == "int" and not player.get("interceptor_parts"):
-                continue
-            ship_key = PlayerHelper.blueprint_key(ship)
-            chips = []
-            if player.get(f"base_{ship_key}_comp", 0):
-                chips.append(f"+{player[f'base_{ship_key}_comp']} CMP")
-            if player.get(f"base_{ship_key}_hull", 0):
-                chips.append(f"+{player[f'base_{ship_key}_hull']} HULL")
-            if player.get(f"base_{ship_key}_nrg", 0):
-                chips.append(f"{player[f'base_{ship_key}_nrg']} PWR")
-            origin_x = 2250 + 550 * index + (161 if ship == "sb" else 0) + 16
-            for chip_index, chip in enumerate(chips):
-                x = origin_x + chip_index * 78
-                y = 470
-                draw.rounded_rectangle((x, y, x + 70, y + 24), radius=5,
-                                       fill=(25, 38, 55), outline=(225, 225, 225), width=2)
-                draw.text((x + 35, y + 12), chip, (255, 255, 255), font=chip_font, anchor="mm")
         for ship, cells in slot_cells.items():
             # Spine Cannon slots keep the board's red (cannon) and yellow (augment) frame over the part
             # the augment frame sits below the cannon's, wrapping down past its slot as printed

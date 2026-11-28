@@ -162,10 +162,8 @@ def test_faction_rendering(start_game, monkeypatch, faction):
         assert_nebula_rotation(game, drawing, monkeypatch)
     if faction == "tur":
         assert_turtugan_layout(game, drawing, player, player_labels)
-    if faction in ("kur", "tur"):
-        texts = {text for text, _bounds in player_labels}
-        assert "+1 CMP" in texts
-        assert "+1 HULL" in texts
+    # base stats are badges in the class images, never text under the blueprints
+    assert not any(text.endswith((" CMP", " HULL", " PWR")) for text, _bounds in player_labels)
     if faction == "vor":
         texts = [text for text, bounds in player_labels]
         assert texts.count("-9") == 3
@@ -174,8 +172,6 @@ def test_faction_rendering(start_game, monkeypatch, faction):
         game.gamestate["board"]["000"]["owner"] = player["color"]
         drawing.player_area(player)
         assert "Pride: +2 VP" in {text for text, bounds in labels}
-    if faction == "kur":
-        assert "3 PWR" in {text for text, _bounds in player_labels}
     if faction == "wul":
         assert not any(path.endswith("/blueprint_interceptor.png") for path in loaded)
         with monkeypatch.context() as patch:
