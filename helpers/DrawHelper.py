@@ -1479,7 +1479,8 @@ class DrawHelper:
                         marker = self.use_resized_image(
                             f"images/resources/components/factions/{FactionData.artwork_name(player['name'])}_empty_slot.png",
                             (square_size, square_size + 8))
-                        context.paste(marker, (slot_x, slot_y), mask=marker)
+                        # blend, don't paste: a masked paste copies the glyph's alpha into the slot
+                        context.alpha_composite(marker.convert("RGBA"), (slot_x, slot_y))
                     continue
                 part_details = part_data.get(part)
                 partName = part_details["name"].lower().replace(" ", "_") if part_details else part
