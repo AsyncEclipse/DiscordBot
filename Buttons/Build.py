@@ -9,6 +9,9 @@ from helpers.PlayerHelper import PlayerHelper
 from discord.ui import View, Button
 
 
+SHIP_CLASSES = ("int", "cru", "drd", "sb")
+
+
 class BuildButtons:
 
     @staticmethod
@@ -22,6 +25,14 @@ class BuildButtons:
     def buildsLeft(player, build_apt):
         """Build units a Build action may still place, across every system it visits."""
         return max(0, build_apt - player.get("buildsThisAction", 0))
+
+    @staticmethod
+    def armadaClasses(player, build):
+        """Armada Orders: ship classes used by the first 3 build activations of this action."""
+        if not FactionData.has(player, "armada_orders"):
+            return []
+        built = [s.split("-")[1] for s in build if s]
+        return (list(player.get("armadaBuiltClasses", [])) + [c for c in built if c in SHIP_CLASSES])[:3]
 
     @staticmethod
     async def startBuild(game: GamestateHelper, player, interaction: discord.Interaction,
@@ -39,6 +50,7 @@ class BuildButtons:
         if "2" not in buttonID:
             player_helper.spend_influence_on_action("build")
             player_helper.stats["buildsThisAction"] = 0
+            player_helper.stats.pop("armadaBuiltClasses", None)
             # a Pulsar build finished without building never cleared its one-unit limit
             player_helper.stats.pop("pulsarBuild", None)
             if FactionData.has(player, "phase_technology"):
@@ -119,6 +131,11 @@ class BuildButtons:
             await interaction.message.edit(content=(f"You cannot build any more units. Current build is:\n"
                                                     f"{build} for {cost} materials."))
             return
+        short = GamestateHelper.getShipShortName(ship)
+        if short in BuildButtons.armadaClasses(player, build):
+            await interaction.message.edit(content="Armada Orders: each of the first 3 builds must be a "
+                                                   "different ship class. Reset the build and pick another.")
+            return
         build.append(f"{player['color']}-{GamestateHelper.getShipShortName(ship)}")
         cost += PlayerHelper.get_ship_cost(player, game.getShipShortName(ship))
         view = View()
@@ -145,8 +162,13 @@ class BuildButtons:
                 ships.remove("Orbital")
             if "mon" in shipInTile and "Monolith" in ships:
                 ships.remove("Monolith")
+        used = BuildButtons.armadaClasses(player, build.replace("none", "").split(";"))
+        if len(used) >= 3:
+            used = []
         for counter, ship in enumerate(ships):
             ship_short = game.getShipShortName(ship)
+            if ship_short in used:
+                continue
             remaining = 10
             if counter < len(player["ship_stock"]) and "Orb" not in ship and "Mon" not in ship:
                 remaining = player["ship_stock"][counter]
@@ -232,7 +254,7 @@ class BuildButtons:
         ratio = FactionData.of(player).get("money_trade_ratio", 1) if resource == "Money" else 1
         spent += ratio
         if resource == "Science":
-            science -= player["trade_value"]
+            science -= FactionData.trade_value(player, "science")
         else:
             money -= player["trade_value"]
         # the 3:2 trade buys two materials, so an odd cost leaves one of them with the player
@@ -261,8 +283,8 @@ class BuildButtons:
                                  custom_id="_".join(buttonElements) + suffix))
 
         elements = ["Science", "Money"]
-        tradeVal = player['trade_value']
         for resource in elements:
+            tradeVal = FactionData.trade_value(player, resource)
             buttonElements = [f"FCID{player['color']}", "convertResource", build, str(cost),
                               build_loc, material, science, money, spent, resource]
             if resource == "Science":
@@ -296,6 +318,11 @@ class BuildButtons:
         money = int(buttonID.split("_")[5])
         suffix = BuildButtons.raidSuffix(buttonID)
         moveCount = int(suffix.rsplit("_", 1)[1]) if suffix else 0
+        classes = BuildButtons.armadaClasses(player, build)
+        if len(set(classes)) < len(classes):  # stale or repeated Spend button
+            await interaction.channel.send("Armada Orders: each of the first 3 builds must be a different "
+                                           "ship class. Nothing was built.")
+            return
         game.add_units(build, loc)
         game.fixshipsOrder(loc)
         summary = ""
@@ -320,6 +347,8 @@ class BuildButtons:
         if suffix:
             player_helper.stats["herCrossUsed"] = True
         player_helper.stats["buildsThisAction"] = player_helper.stats.get("buildsThisAction", 0) + len(build)
+        if classes:
+            player_helper.stats["armadaBuiltClasses"] = classes
         game.update_player(player_helper)
         drawing = DrawHelper(game.gamestate)
         await interaction.channel.send("This is what the tile looks like after the build. They built the following:\n"

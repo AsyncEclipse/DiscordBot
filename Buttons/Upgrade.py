@@ -12,6 +12,15 @@ from discord.ui import View, Button
 from helpers.ShipHelper import PlayerShip
 
 
+def one_per_class(player):
+    """Horde Battle Focus and Dread Armada Orders: each Upgrade activation uses a different ship class."""
+    return FactionData.has(player, "battle_focus") or FactionData.has(player, "armada_orders")
+
+
+def one_per_class_label(player):
+    return "Armada Orders" if FactionData.has(player, "armada_orders") else "Battle Focus"
+
+
 # (source, target) -> (ships spent, ships gained, materials gained)
 ADAPTIVE_SWAPS = {
     ("int", "cru"): (2, 1, 1),
@@ -100,12 +109,12 @@ class UpgradeButtons:
             actions = "1"
         if action != "dum":
             actions = action
-        if button and FactionData.has(player, "battle_focus"):
+        if button and one_per_class(player):
             player["battleFocusUsed"] = []
             game.update_player(PlayerHelper(game.get_player_from_color(player["color"]), player))
         used = set(player.get("battleFocusUsed", []))
         for ship in game.getShipsWithParts(player):
-            if (FactionData.has(player, "battle_focus") and discTileUpgrade != "free"
+            if (one_per_class(player) and discTileUpgrade != "free"
                     and PlayerHelper.blueprint_key(game.getShipShortName(ship)) in used):
                 continue
             shipEmoji = Emoji.getEmojiByName(player['color'] + game.getShipShortName(ship))
@@ -139,8 +148,8 @@ class UpgradeButtons:
         message = f"{interaction.user.mention}, choose which ship you would like to upgrade."
         if player.get("infiniteUpgradeReturn") is not None:
             message += " Infinite Possibilities: one free Upgrade activation, then return to Build/Move if any remain."
-        if FactionData.has(player, "battle_focus") and discTileUpgrade == "dummy":
-            message += f" Battle Focus: {actions} Upgrade activations left; each must use a different ship class."
+        if one_per_class(player) and discTileUpgrade == "dummy":
+            message += f" {one_per_class_label(player)}: {actions} Upgrade activations left; each must use a different ship class."
         await interaction.channel.send(message, view=view)
 
     @staticmethod
@@ -174,9 +183,9 @@ class UpgradeButtons:
         discTileUpgrade = customID.split("_")[3]
         # set by the part menu's Undo, so the parts image is not sent twice
         partsShown = "_partsShown" if customID.endswith("_partsShown") else ""
-        if (FactionData.has(player, "battle_focus") and discTileUpgrade != "free"
+        if (one_per_class(player) and discTileUpgrade != "free"
                 and PlayerHelper.blueprint_key(ship) in player.get("battleFocusUsed", [])):
-            await interaction.followup.send("Battle Focus: you already upgraded that ship class this action.",
+            await interaction.followup.send(f"{one_per_class_label(player)}: you already upgraded that ship class this action.",
                                             ephemeral=True)
             return
         player_helper.renameOldExileParts(ship)
@@ -189,7 +198,7 @@ class UpgradeButtons:
             part_stats = json.load(f)
         phase_slots = PlayerHelper.get_phase_module_slots(player, ship)
         for index,i in enumerate(player[f"{ship}_parts"]):
-            if i == "mus" or index in phase_slots:
+            if i in ("mus", "shp") or index in phase_slots:
                 continue
             oldPart = player_helper.stats[f"old_{ship}_parts"][index]
             lab = part_stats[i]["name"]
@@ -225,6 +234,9 @@ class UpgradeButtons:
         indexOfOldPart = customID.split("_")[5]
         if int(indexOfOldPart) in PlayerHelper.get_phase_module_slots(player, ship):
             await interaction.followup.send("The Phase Module is built in and cannot be replaced.", ephemeral=True)
+            return
+        if player[f"{ship}_parts"][int(indexOfOldPart)] == "shp":
+            await interaction.followup.send("The Shift Port is built in and cannot be replaced.", ephemeral=True)
             return
         if discTileUpgrade not in ("dummy", "free", "phase") and not discTileUpgrade.startswith("tm"):
             return await UpgradeButtons.chooseUpgrade(game, player, interaction,
@@ -311,7 +323,7 @@ class UpgradeButtons:
                 await interaction.followup.send("That is the printed blueprint part; there is no installed tile to remove.",
                                                 ephemeral=True)
                 return False
-        if (FactionData.has(player, "battle_focus") and discTileUpgrade == "dummy"
+        if (one_per_class(player) and discTileUpgrade == "dummy"
                 and PlayerHelper.blueprint_key(ship) in player.get("battleFocusUsed", [])):
             await interaction.followup.send("That ship class already used this action's upgrade.", ephemeral=True)
             return
@@ -331,7 +343,7 @@ class UpgradeButtons:
             actions -= 1
             if actions == FactionData.action_apt(player, "upgrade") - 1 and discTileUpgrade == "dummy":
                 player_helper.spend_influence_on_action("upgrade")
-            if FactionData.has(player, "battle_focus") and discTileUpgrade == "dummy":
+            if one_per_class(player) and discTileUpgrade == "dummy":
                 used = player_helper.stats.setdefault("battleFocusUsed", [])
                 key = PlayerHelper.blueprint_key(ship)
                 if key not in used:
@@ -359,7 +371,7 @@ class UpgradeButtons:
         free_editor = discTileUpgrade == "free" and not cog_free
         if actions > 0 and not player.get("passed") and (discTileUpgrade != "free" or free_editor):
             for ship2 in game.getShipsWithParts(player):
-                if (FactionData.has(player, "battle_focus") and not free_editor
+                if (one_per_class(player) and not free_editor
                         and PlayerHelper.blueprint_key(ship2) in used):
                     continue
                 shipEmoji = Emoji.getEmojiByName(player['color'] + game.getShipShortName(ship2))
@@ -406,8 +418,8 @@ class UpgradeButtons:
             await interaction.channel.send(f"{player['player_name']}, choose which ship you would like to upgrade "
                                            "or finish your action.", view=view)
         elif discTileUpgrade == "dummy":
-            focus = (f" Battle Focus: {actions} Upgrade activations left; used classes: {', '.join(sorted(used)) or 'none'}."
-                     if FactionData.has(player, "battle_focus") else "")
+            focus = (f" {one_per_class_label(player)}: {actions} Upgrade activations left; used classes: {', '.join(sorted(used)) or 'none'}."
+                     if one_per_class(player) else "")
             await interaction.channel.send(f"{player['player_name']}, choose which ship you would like to upgrade "
                                            f"or finish your action.{focus}", view=view)
         elif discTileUpgrade == "phase":
@@ -545,7 +557,7 @@ class UpgradeButtons:
                                      custom_id=f"FCID{player['color']}_adaptiveStart_{actions}_{mode}"))
                 used = set(player_helper.stats.get("battleFocusUsed", []))
                 for ship in game.getShipsWithParts(player):
-                    if (FactionData.has(player, "battle_focus")
+                    if (one_per_class(player)
                             and PlayerHelper.blueprint_key(game.getShipShortName(ship)) in used):
                         continue
                     shipEmoji = Emoji.getEmojiByName(player['color'] + game.getShipShortName(ship))

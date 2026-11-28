@@ -1037,9 +1037,27 @@ class DrawHelper:
         scale = 196 / 348
         # the image cache holds boards at 895px, too small for the tray, so read the full art
         tray = Image.open(f"images/resources/components/factions/{FactionData.artwork_name(player['name'])}_board.png")
-        tray = tray.convert("RGBA").crop((1340, 980, 4020, 2130))
+        mind = FactionData.has(player, "mind")
+        crop = (1450, 948, 3920, 2130) if mind else (1340, 980, 4020, 2130)
+        tray = tray.convert("RGBA").crop(crop)
         tray = tray.resize((int(tray.width * scale), int(tray.height * scale)))
         origin = (x0 + 30 - int(136 * scale), 20 - int(30 * scale))
+        if mind:
+            origin = (x0, 0)
+            context.paste(tray, origin)
+            # one diagonal line on the board; cell corners in board pixels, techs of every tray fill it in order
+            cells = [(1475, 999), (1823, 999), (2171, 999), (2520, 1386), (2868, 1769), (3216, 1769), (3565, 1769)]
+            owned = [(t, tray_name) for tray_name in ("military", "grid", "nano") for t in player[f"{tray_name}_tech"]]
+            for (tech, tray_name), (cx, cy) in zip(owned, cells):
+                tech_details = tech_data.get(tech)
+                tech_name = tech_details["name"].lower().replace(" ", "_") if tech_details else tech
+                path = f"images/resources/components/technology/{tray_name}/tech_{tech_name}.png"
+                if not os.path.exists(path):
+                    path = f"images/resources/components/technology/rare/tech_{tech_name}.png"
+                tile = self.use_image(path)
+                context.paste(tile, (origin[0] + int((cx - crop[0]) * scale) - 8, origin[1] + int((cy - crop[1]) * scale) - 8),
+                              mask=tile)
+            return
         context.paste(tray, origin)
         # the Horde's four slots sit on every other printed position
         step = 6 // (len(FactionData.tech_track_display(player)) - 1)
@@ -1614,8 +1632,8 @@ class DrawHelper:
                         points += vp["vp_per_ancient_ship"]
         techTypes = ["military_tech", "grid_tech", "nano_tech"]
         tech_vp = FactionData.tech_track_vp(player)
-        for tType in techTypes:
-            count = len(player.get(tType, []))
+        for tType in techTypes[:1] if FactionData.has(player, "mind") else techTypes:
+            count = FactionData.tech_count(player, tType.replace("_tech", ""))
             if count < len(tech_vp):
                 points += tech_vp[count]
         points += self.centre_bonus(player)

@@ -1059,8 +1059,7 @@ class GamestateHelper:
                         msg += str(num) + " "
                     if self.gamestate["board"][position]["owner"] != 0:
                         playerObj = self.getPlayerObjectFromColor(self.gamestate["board"][position]["owner"])
-                        maxTech = max(len(playerObj["grid_tech"]), len(playerObj["military_tech"]))
-                        maxTech = max(maxTech, len(playerObj["nano_tech"]))
+                        maxTech = max(FactionData.tech_count(playerObj, tray) for tray in ("grid", "military", "nano"))
                         total += maxTech
                     msg += (f"\nThe sum of that and the owners highest tech track ({str(total)})"
                             f" was compared against the round ({rnd}) and found to be ")

@@ -27,7 +27,7 @@ class DiplomaticRelationsButtons:
     async def startMinorRelations(game: GamestateHelper, player, interaction: discord.Interaction):
         view = View()
         drawing = DrawHelper(game.gamestate)
-        money = (player["money"] + player["science"] // player["trade_value"]
+        money = (player["money"] + player["science"] // FactionData.trade_value(player, "science")
                  + player["materials"] // player["trade_value"])
         if player["colony_ships"] > 0 and FactionData.has(player, "colony_ship_resources"):
             money += player["colony_ships"]
@@ -61,9 +61,10 @@ class DiplomaticRelationsButtons:
             val = paid
             for resource_type, button_style in [("materials", discord.ButtonStyle.gray),
                                                 ("science", discord.ButtonStyle.blurple)]:
-                if player[resource_type] >= trade_value:
-                    val += player[resource_type] // trade_value
-                    view.add_item(Button(label=f"Pay {trade_value} {resource_type.capitalize()}",
+                ratio = FactionData.trade_value(player, resource_type)
+                if player[resource_type] >= ratio:
+                    val += player[resource_type] // ratio
+                    view.add_item(Button(label=f"Pay {ratio} {resource_type.capitalize()}",
                                          style=button_style,
                                          custom_id=f"FCID{player['color']}_payAtRatio_{resource_type}"))
             if player["colony_ships"] > 0 and FactionData.has(player, "colony_ship_resources"):

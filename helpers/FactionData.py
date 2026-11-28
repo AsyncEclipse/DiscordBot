@@ -44,6 +44,12 @@ def tech_track_max(player):
     return of(player).get("tech_track_max", 7)
 
 
+def tech_count(player, tray):
+    """Techs that count against a tray: one shared line (Mind) counts all three trays together."""
+    trays = ("military", "grid", "nano") if has(player, "mind") else (tray,)
+    return sum(len(player.get(f"{t}_tech", [])) for t in trays)
+
+
 def tech_track_vp(player):
     """End-game VP by number of Tech Tiles on one track."""
     return of(player).get("tech_track_vp", TECH_TRACK_VP)
@@ -54,6 +60,11 @@ def tech_track_display(player):
     track = tech_track(player)
     return [track[tech_track_max(player) - 1 - index]
             for index in range(tech_track_max(player))]
+
+
+def trade_value(player, resource):
+    """Resources of this kind that trade for 1 of another (science 2:1 for The Spiral)."""
+    return of(player).get(f"{resource}_trade_value", player["trade_value"])
 
 
 def call_to_arms_materials(player):

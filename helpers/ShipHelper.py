@@ -96,7 +96,10 @@ class PlayerShip(Ship):
         self.ship_parts = player[f"{self.ship_type}_parts"]
         spine = PlayerHelper.get_spine_cannon_slots(player, self.ship_type)
         # the augment slot's weapon only feeds its own cannon slot, never a die of its own
-        self.build_ship_stats(self.ship_parts, [spine[1]] if len(spine) > 1 else [])
+        # a shift port is the part chosen at combat start, nothing before then (Combat.offerPhaseModule)
+        shifted = player.get("shiftPorts", {}).get(self.ship_type, "empty")
+        self.build_ship_stats([shifted if part == "shp" else part for part in self.ship_parts],
+                              [spine[1]] if len(spine) > 1 else [])
         base_cost = 5 if "orb" in self.ship_type else None
         self.cost = PlayerHelper.get_ship_cost(player, self.ship_type, base_cost)
 
@@ -120,7 +123,8 @@ class PlayerShip(Ship):
         if any(index >= len(self.ship_parts) or not PlayerHelper.is_spine_gun(self.ship_parts[index])
                for index in spine):
             return False
-        return not any([self.range <= 0 and self.ship_type not in ["starbase", "orb"],
+        return not any([self.range <= 0 and self.ship_type not in ["starbase", "orb"]
+                        and "shp" not in self.ship_parts,  # a shift port may become the cannon
                         self.energy < 0,
                         self.range > 0 and self.ship_type in ["starbase", "orb"]
                         and not (self.ship_type == "starbase" and FactionData.has(self.player, "harvester"))])
