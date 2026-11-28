@@ -69,8 +69,7 @@ def test_bloodlust_applies_to_a_manual_roll(make_game, no_random, run):
     assert game.gamestate["board"]["101"]["damage_tracker"]["red-cru"] == 1
 
 
-# THROWAWAY PROBE: the AI salvo allocation routes through the same hit test
-def test_probe_ai_salvo_allocation_hits_a_dread_ship_on_a_five(make_game):
+def test_ai_salvo_allocation_hits_a_dread_ship_on_a_five(make_game):
     game = make_game({
         "advanced_ai": False, "wa_ai": False, "player_count": 1,
         "players": {"1": player_stats("dre", color="blue")},
@@ -146,7 +145,7 @@ def test_spend_button_pressed_twice_does_not_build_a_second_copy(make_game, run)
     assert any("Nothing was built" in str(content) for content, _ in interaction.channel.sent)
 
 
-def test_probe_build_records_classes_for_build_somewhere_else(make_game, run):
+def test_build_records_classes_for_build_somewhere_else(make_game, run):
     game = _build_game(make_game)
     player = game.get_player(1)
     run(BuildButtons.finishSpendForBuild(game, player, FakeInteraction(), "finishSpendForBuild_blue-int_101_5_2_2",
@@ -209,7 +208,7 @@ def test_move_never_offers_a_batch_queue(make_game, run):
     assert not hasattr(interaction.message, "edited")
 
 
-def test_probe_move_to_refuses_a_stale_repeat_and_records_the_move(make_game, run):
+def test_move_to_refuses_a_stale_repeat_and_records_the_move(make_game, run):
     game = _move_game(make_game, ["blue-int"], moves=[("101", "int")])
     interaction = FakeInteraction()
     run(MoveButtons.moveTo(game, game.get_player(1), interaction, "moveTo_101_interceptor_102_2_q0_all",

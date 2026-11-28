@@ -34,7 +34,8 @@ class ResearchButtons:
                                              player, player_helper: PlayerHelper, tech_details, tech_type, tech,
                                              free=False):
         pending_task = True
-        is_setup = [game.get_player_from_color(player["color"]), "setup_tech"] in game.preGameTasks()
+        seat = game.get_player_from_color(player["color"])
+        is_setup = any([seat, task] in game.preGameTasks() for task in ("setup_tech", "cheapest_tech"))
         cost = 0 if free else ResearchButtons.calculate_cost(tech_details, tech_type, player)
         surcharge = 0
         if (FactionData.has(player, "tech_masters") and tech_details["track"] != "any"
@@ -62,13 +63,12 @@ class ResearchButtons:
         else:
             paid = min(cost, player["science"])
             view = View()
-            trade_value = player['trade_value']
             val = paid
             for resource_type, button_style in [("materials", discord.ButtonStyle.gray),
                                                 ("money", discord.ButtonStyle.blurple)]:
-                if player[resource_type] >= trade_value:
+                if player[resource_type] >= FactionData.trade_value(player, resource_type):
                     ratio = FactionData.of(player).get("money_trade_ratio", 1) if resource_type == "money" else 1
-                    val += player[resource_type] // trade_value * ratio
+                    val += player[resource_type] // FactionData.trade_value(player, resource_type) * ratio
                     view.add_item(Button(label=f"Pay {FactionData.trade_value(player, resource_type)} {resource_type.capitalize()}",
                                          style=button_style,
                                          custom_id=f"FCID{player['color']}_payAtRatio_{resource_type}"))
@@ -92,12 +92,12 @@ class ResearchButtons:
             if money_ratio > 1:
                 await interaction.channel.send(f"Attempted to pay a cost of {str(cost)}{msg}.\n"
                                                "Please pay the rest of the cost by trading other resources "
-                                               f"at your materials ratio of {trade_value}:1 or your money"
-                                               f" ratio of {trade_value}:{money_ratio}.")
+                                               f"at your materials ratio of {player['trade_value']}:1 or your money"
+                                               f" ratio of {player['trade_value']}:{money_ratio}.")
             else:
                 await interaction.channel.send(f"Attempted to pay a cost of {str(cost)}{msg}.\n"
                                                "Please pay the rest of the cost by trading other resources"
-                                               f" at your trade ratio ({trade_value}:1).")
+                                               f" at your trade ratio ({player['trade_value']}:1).")
             await interaction.channel.send("Payment buttons", view=view)
 
         if tech_details["art_pt"] != 0:
@@ -199,11 +199,14 @@ class ResearchButtons:
             return False
         with open("data/techs.json", "r") as f:
             tech_details = json.load(f)[tech]
-        await interaction.message.delete()
         # one shared line: the tray only matters for where a wild tile is filed
         tech_type = "military" if tech_details["track"] == "any" else tech_details["track"]
-        return await ResearchButtons.handle_specific_tech_selection(
+        message = interaction.message
+        result = await ResearchButtons.handle_specific_tech_selection(
             interaction, game, player, player_helper, tech_details, tech_type, tech, free=True)
+        if result is not False:
+            await message.delete()
+        return result
 
     @staticmethod
     async def offerAncientInstinctUpgrade(game: GamestateHelper, player, interaction: discord.Interaction,

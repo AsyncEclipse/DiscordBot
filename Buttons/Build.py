@@ -284,7 +284,7 @@ class BuildButtons:
 
         elements = ["Science", "Money"]
         for resource in elements:
-            tradeVal = FactionData.trade_value(player, resource)
+            tradeVal = FactionData.trade_value(player, resource.lower())
             buttonElements = [f"FCID{player['color']}", "convertResource", build, str(cost),
                               build_loc, material, science, money, spent, resource]
             if resource == "Science":

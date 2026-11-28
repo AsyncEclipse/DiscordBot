@@ -57,7 +57,6 @@ class DiplomaticRelationsButtons:
         await interaction.channel.send(player_helper.adjust_money(-paid))
         if paid < cost:
             view = View()
-            trade_value = player['trade_value']
             val = paid
             for resource_type, button_style in [("materials", discord.ButtonStyle.gray),
                                                 ("science", discord.ButtonStyle.blurple)]:
@@ -75,7 +74,7 @@ class DiplomaticRelationsButtons:
                                  custom_id=f"FCID{player['color']}_deleteMsg"))
             await interaction.channel.send(f"Attempted to pay a cost of {str(cost)}.\n"
                                            "Please pay the rest of the cost by trading other resources"
-                                           f" at your trade ratio ({trade_value}:1).", view=view)
+                                           f" at your trade ratio ({player['trade_value']}:1).", view=view)
         game.update_player(player_helper)
         if "Cube" in minor:
             view = View()

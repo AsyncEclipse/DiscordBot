@@ -101,7 +101,6 @@ class ShrineButtons:
                                        f" in tile {tile} on a {planetType} planet {output}")
         if shrineCost > oldResource:
             view = View()
-            trade_value = player['trade_value']
             for resource_type, button_style in [("materials", discord.ButtonStyle.gray),
                                                 ("money", discord.ButtonStyle.green),
                                                 ("science", discord.ButtonStyle.blurple)]:
@@ -117,7 +116,7 @@ class ShrineButtons:
                                  custom_id=f"FCID{player['color']}_deleteMsg"))
             await interaction.channel.send(f"Attempted to pay a cost of {str(shrineCost)}.\n"
                                            "Please pay the rest of the cost"
-                                           f" by trading other resources at your trade ratio ({trade_value}:1)")
+                                           f" by trading other resources at your trade ratio ({player['trade_value']}:1)")
             await interaction.channel.send("Payment buttons", view=view)
         nums = [0, 1, 2]
         if any(count == n for n in nums):

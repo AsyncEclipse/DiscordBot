@@ -533,7 +533,7 @@ class TestAllianceCombatEnd:
         }
 
         class Ship:
-            def __init__(self, _player, ship_type):
+            def __init__(self, _player, ship_type, _pos=None):
                 self.speed = {"cru": 2, "int": 3}[ship_type]
 
         monkeypatch.setattr("helpers.CombatHelper.PlayerShip", Ship)

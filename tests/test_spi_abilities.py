@@ -164,7 +164,7 @@ def test_undeclared_shift_port_is_an_empty_slot(make_game):
     game = shift_game(make_game)
     blue = game.getPlayerObjectFromColor("blue")
     # cruiser: ion cannon in slot 1 only, so one die and no computer
-    assert PlayerShip(blue, "cruiser").dice == ["yellow"] and PlayerShip(blue, "cruiser").computer == 0
+    assert PlayerShip(blue, "cruiser", "101").dice == ["yellow"] and PlayerShip(blue, "cruiser", "101").computer == 0
 
 
 def test_shift_port_choice_feeds_the_blueprint(make_game):
@@ -173,9 +173,9 @@ def test_shift_port_choice_feeds_the_blueprint(make_game):
     assert offer(game, channel)
     pick(game, channel, "cruiser", "elc")
     blue = game.getPlayerObjectFromColor("blue")
-    assert PlayerShip(blue, "cruiser").computer == 1
+    assert PlayerShip(blue, "cruiser", "101").computer == 1
     pick(game, channel, "cruiser", "ioc")  # switching replaces the earlier choice
-    assert PlayerShip(blue, "cruiser").computer == 0 and len(PlayerShip(blue, "cruiser").dice) == 2
+    assert PlayerShip(blue, "cruiser", "101").computer == 0 and len(PlayerShip(blue, "cruiser", "101").dice) == 2
     assert any("shifts the port" in str(c) for c, _ in channel.sent)  # announced publicly
 
 
@@ -194,7 +194,7 @@ def test_only_options_the_blueprint_can_power(make_game):
     inter = pick(game, channel, "cruiser", "plc")
     assert "cannot power" in inter.followup.sent[0][0]
     pick(game, channel, "cruiser", "poc")
-    assert PlayerShip(game.getPlayerObjectFromColor("blue"), "cruiser").computer == 2
+    assert PlayerShip(game.getPlayerObjectFromColor("blue"), "cruiser", "101").computer == 2
 
 
 def test_choice_is_cleared_when_the_pairing_ends(make_game):
@@ -250,41 +250,17 @@ def test_ai_pairing_and_non_spiral_get_no_shift_prompt(make_game):
     assert Combat.shift_port_ships(game, "ai", "101") == []
 
 
-# --- throwaway probes ---------------------------------------------------------
-
-# THROWAWAY PROBE
-def test_probe_shift_port_option_double_pressed(make_game):
+def test_shift_port_option_pressed_twice_toggles_off(make_game):
     game = shift_game(make_game)
     channel = FakeChannel()
     offer(game, channel)
     pick(game, channel, "cruiser", "elc")
     pick(game, channel, "cruiser", "elc")  # second press toggles it off, never stacks
     blue = game.getPlayerObjectFromColor("blue")
-    assert PlayerShip(blue, "cruiser").computer == 0
+    assert PlayerShip(blue, "cruiser", "101").computer == 0
 
 
-# THROWAWAY PROBE
-def test_probe_shift_port_done_double_pressed_rolls_once(make_game, monkeypatch):
-    game = shift_game(make_game)
-    channel = FakeChannel()
-    offer(game, channel)
-    calls = []
-
-    async def prompt(*args, **kwargs):
-        calls.append(1)
-
-    monkeypatch.setattr(Combat, "promptNextSpeed", prompt)
-
-    async def twice():
-        await asyncio.gather(Combat.shiftPortDone(game, "shiftPortDone_101_blue", FakeInteraction(channel)),
-                             Combat.shiftPortDone(game, "shiftPortDone_101_blue", FakeInteraction(channel)))
-
-    asyncio.run(twice())
-    assert calls == [1]
-
-
-# THROWAWAY PROBE
-def test_probe_full_line_blocks_a_discovery_tile_tech_in_any_tray(make_game, run):
+def test_full_line_blocks_a_discovery_tile_tech_in_any_tray(make_game, run):
     full = spiral(grid_tech=techs("grid", count=7))
     game = make_game({"players": {"1": full}, "board": {}, "available_techs": ["neb"]})
     inter = FakeInteraction()
@@ -294,9 +270,24 @@ def test_probe_full_line_blocks_a_discovery_tile_tech_in_any_tray(make_game, run
     assert "full" in str(inter.channel.sent)
 
 
-# THROWAWAY PROBE
-def test_probe_max_tray_check_for_supernova_uses_the_whole_line():
-    # supernova upkeep adds the owner's highest tray; a single line is one tray
-    spi = spiral(military_tech=techs("military", count=2), grid_tech=techs("grid", count=2),
-                 nano_tech=techs("nano", count=1))
-    assert max(FactionData.tech_count(spi, t) for t in ("grid", "military", "nano")) == 5
+def test_shift_ports_are_kept_per_sector(make_game):
+    game = shift_game(make_game)
+    blue = game.getPlayerObjectFromColor("blue")
+    blue["shiftPorts"] = {"101": {"cruiser": "elc"}, "102": {"cruiser": "ioc"}}
+    assert PlayerShip(blue, "cruiser", "101").computer == 1
+    assert len(PlayerShip(blue, "cruiser", "102").dice) == 2
+    assert PlayerShip(blue, "cruiser", "103").computer == 0  # nothing declared there
+    game.gamestate["board"]["101"]["shiftPortColors"] = ["blue"]
+    Combat.clear_phase_module(game, "101")
+    assert blue["shiftPorts"] == {"102": {"cruiser": "ioc"}}
+    blue["shiftPorts"] = {"cruiser": "elc"}  # old flat save
+    assert PlayerShip(blue, "cruiser", "101").computer == 1
+
+
+def test_spiral_science_trade_button_uses_the_two_to_one_rate(make_game):
+    from discord.ui import View
+    game = shift_game(make_game)
+    blue = game.getPlayerObjectFromColor("blue")
+    view = BuildButtons.buildBuildSpendButtonsView(game, FakeInteraction(), blue, "int", "2", "101",
+                                                   View(), "0", "2", "0", "0")
+    assert any(i.label == "Science (2:1)" for i in view.children)
