@@ -116,7 +116,7 @@ class ShrineButtons:
                                  custom_id=f"FCID{player['color']}_deleteMsg"))
             await interaction.channel.send(f"Attempted to pay a cost of {str(shrineCost)}.\n"
                                            "Please pay the rest of the cost"
-                                           f" by trading other resources at your trade ratio ({player['trade_value']}:1)")
+                                           f" by trading other resources at your trade ratio ({FactionData.trade_ratio_text(player)})")
             await interaction.channel.send("Payment buttons", view=view)
         nums = [0, 1, 2]
         if any(count == n for n in nums):

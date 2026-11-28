@@ -67,6 +67,15 @@ def trade_value(player, resource):
     return of(player).get(f"{resource}_trade_value", player["trade_value"])
 
 
+def trade_ratio_text(player):
+    """The player's trade ratio as text, naming any resource that trades differently."""
+    text = f"{player['trade_value']}:1"
+    for resource in ("materials", "money", "science"):
+        if trade_value(player, resource) != player["trade_value"]:
+            text += f", {resource} {trade_value(player, resource)}:1"
+    return text
+
+
 def call_to_arms_materials(player):
     """The printed materials gained per ship type destroyed while the sector is not yours."""
     return of(player).get("call_to_arms_materials", CALL_TO_ARMS_MATERIALS)

@@ -291,3 +291,11 @@ def test_spiral_science_trade_button_uses_the_two_to_one_rate(make_game):
     view = BuildButtons.buildBuildSpendButtonsView(game, FakeInteraction(), blue, "int", "2", "101",
                                                    View(), "0", "2", "0", "0")
     assert any(i.label == "Science (2:1)" for i in view.children)
+
+
+def test_trade_ratio_text_names_the_science_ratio():
+    from helpers import FactionData
+    spiral = {"name": FactionData.FACTIONS["spi"]["name"], "trade_value": 3}
+    hydran = {"name": FactionData.FACTIONS["hyd"]["name"], "trade_value": 3}
+    assert FactionData.trade_ratio_text(spiral) == "3:1, science 2:1"
+    assert FactionData.trade_ratio_text(hydran) == "3:1"

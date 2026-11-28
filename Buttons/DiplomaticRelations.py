@@ -74,7 +74,7 @@ class DiplomaticRelationsButtons:
                                  custom_id=f"FCID{player['color']}_deleteMsg"))
             await interaction.channel.send(f"Attempted to pay a cost of {str(cost)}.\n"
                                            "Please pay the rest of the cost by trading other resources"
-                                           f" at your trade ratio ({player['trade_value']}:1).", view=view)
+                                           f" at your trade ratio ({FactionData.trade_ratio_text(player)}).", view=view)
         game.update_player(player_helper)
         if "Cube" in minor:
             view = View()
