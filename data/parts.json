@@ -754,6 +754,22 @@
     "repair": 0,
     "external": 0
   },
+  "dpw": {
+    "name": "Armada Power",
+    "description": "Dread Armada only. The printed 1 power in an empty blueprint space; it is lost if a part is installed there.",
+    "range": 0,
+    "speed": 0,
+    "nrg_use": 0,
+    "nrg_src": 1,
+    "tech_req": "none",
+    "dice": [],
+    "comp": 0,
+    "shield": 0,
+    "missile": [],
+    "hull": 0,
+    "repair": 0,
+    "external": 0
+  },
   "shp": {
     "name": "Shift Port",
     "description": "The Spiral only. Before combat, becomes Ion Cannon, Hull or Basic Computer (Plasma Cannon, Improved Hull or Positron Computer after the 5th technology). Empty until chosen.",

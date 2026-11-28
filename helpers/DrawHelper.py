@@ -1474,13 +1474,6 @@ class DrawHelper:
                 is_phase_module = counter in PlayerHelper.get_phase_module_slots(
                     player, "dread" if shipType == "dreadnought" else shipType)
                 if part == "empty" and not is_phase_module:
-                    # a board can print a reminder in an empty slot (the Dread Armada's lost power)
-                    if shipType in FactionData.BY_NAME.get(player["name"], {}).get("empty_slot_marker", []):
-                        marker = self.use_resized_image(
-                            f"images/resources/components/factions/{FactionData.artwork_name(player['name'])}_empty_slot.png",
-                            (square_size, square_size + 8))
-                        # blend, don't paste: a masked paste copies the glyph's alpha into the slot
-                        context.alpha_composite(marker.convert("RGBA"), (slot_x, slot_y))
                     continue
                 part_details = part_data.get(part)
                 partName = part_details["name"].lower().replace(" ", "_") if part_details else part
@@ -1500,27 +1493,26 @@ class DrawHelper:
                                   mask=part_image)
                     muon_count += 1
                     continue
+                # blend, don't paste: a masked paste copies an overlay part's alpha into the slot
                 if cells:
-                    context.paste(part_image, cells[counter], mask=part_image)
+                    context.alpha_composite(part_image.convert("RGBA"), cells[counter])
                     continue
 
                 # Scale coordinates based on square size, original square was 58
-                x, y = coords[counter]  
+                x, y = coords[counter]
                 if shipType == "interceptor":
-                    y+=8
-                    x-=5
+                    y += 8
+                    x -= 5
                 elif shipType == "cruiser":
-                    x+= 35
+                    x += 35
                 elif shipType == "dreadnought":
                     x += 47
                 else:
-                    x +=78
-                    y+=8
-                scaled_x = refX + int(x * square_size / 58)  
-                scaled_y = int(y * square_size / 58)  
-                
-                # Paste the image  
-                context.paste(part_image, (scaled_x, scaled_y+50), mask=part_image)  
+                    x += 78
+                    y += 8
+                scaled_x = refX + int(x * square_size / 58)
+                scaled_y = int(y * square_size / 58)
+                context.alpha_composite(part_image.convert("RGBA"), (scaled_x, scaled_y + 50))
         referenceX = 2220
         sizeOfSquare = 137
         if player.get("interceptor_parts"):

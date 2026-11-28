@@ -8,7 +8,7 @@ def test_dread_armada_setup_loads_its_data(start_game):
     assert player["name"].startswith("Dread Armada")
     assert player["home_planet"] == "237"
     assert player["military_tech"] == ["plc"]
-    assert player["cruiser_parts"] == ["elc", "ioc", "empty", "nus", "hul", "nud"]
+    assert player["cruiser_parts"] == ["elc", "ioc", "dpw", "nus", "hul", "nud"]
     tile = state.gamestate["board"]["201"]
     assert tile["sector"] == "237"
     assert tile["money_pop"] == [1] and tile["moneyadv_pop"] == [0]

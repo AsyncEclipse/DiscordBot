@@ -4451,7 +4451,6 @@
         },
         "dre": {
                 "name": "Dread Armada",
-                "empty_slot_marker": ["interceptor", "cruiser", "starbase"],
                 "artwork": "dread",
                 "setup_color": "red",
                 "community": true,
@@ -4548,12 +4547,12 @@
                         "ioc",
                         "nus",
                         "nud",
-                        "empty"
+                        "dpw"
                 ],
                 "cruiser_parts": [
                         "elc",
                         "ioc",
-                        "empty",
+                        "dpw",
                         "nus",
                         "hul",
                         "nud"
@@ -4572,7 +4571,7 @@
                         "elc",
                         "ioc",
                         "hul",
-                        "empty",
+                        "dpw",
                         "hul"
                 ],
                 "military_tech": [

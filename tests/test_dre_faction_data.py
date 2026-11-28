@@ -33,10 +33,10 @@ def test_dread_armada_faction_stats_match_printed_card():
 
 def test_dread_armada_blueprints_and_ship_speeds():
     dre = FACTIONS["dre"]
-    assert dre["interceptor_parts"] == ["ioc", "nus", "nud", "empty"]
-    assert dre["cruiser_parts"] == ["elc", "ioc", "empty", "nus", "hul", "nud"]
+    assert dre["interceptor_parts"] == ["ioc", "nus", "nud", "dpw"]
+    assert dre["cruiser_parts"] == ["elc", "ioc", "dpw", "nus", "hul", "nud"]
     assert dre["dread_parts"] == ["elc", "ioc", "ioc", "empty", "nus", "hul", "hul", "nud"]
-    assert dre["starbase_parts"] == ["elc", "ioc", "hul", "empty", "hul"]
+    assert dre["starbase_parts"] == ["elc", "ioc", "hul", "dpw", "hul"]
     assert [dre[key] for key in ("base_interceptor_speed", "base_cruiser_speed",
                                  "base_dread_speed", "base_starbase_speed")] == [1, 0, 0, 3]
     assert [dre[key] for key in ("base_interceptor_nrg", "base_cruiser_nrg",
@@ -44,11 +44,12 @@ def test_dread_armada_blueprints_and_ship_speeds():
 
 
 @pytest.mark.parametrize("ship,expected", [
-    ("interceptor", (0, 0, 1, 0, 2, 2)),
-    ("cruiser", (1, 0, 1, 1, 1, 4)),
+    ("interceptor", (0, 1, 1, 0, 2, 2)),
+    ("cruiser", (1, 1, 1, 1, 1, 4)),
     ("dread", (2, 0, 1, 1, 1, 8)),
-    ("starbase", (2, 1, 0, 1, 3, 2)),
+    ("starbase", (2, 2, 0, 1, 3, 2)),
 ])
 def test_dread_armada_ship_stats(ship, expected):
     model = PlayerShip(player_stats("dre"), ship)
     assert (model.hull, model.energy, model.range, model.computer, model.speed, model.cost) == expected
+
