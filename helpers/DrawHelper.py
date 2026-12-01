@@ -1047,7 +1047,8 @@ class DrawHelper:
             context.paste(tray, origin)
             # one diagonal line on the board; cell corners in board pixels, techs of every tray fill it in order
             cells = [(1475, 999), (1823, 999), (2171, 999), (2520, 1386), (2868, 1769), (3216, 1769), (3565, 1769)]
-            owned = [(t, tray_name) for tray_name in ("military", "grid", "nano") for t in player[f"{tray_name}_tech"]]
+            tray_of = {tech: tray for tray in ("military", "grid", "nano") for tech in player[f"{tray}_tech"]}
+            owned = [(tech, tray_of[tech]) for tech in FactionData.tech_line(player)]
             for (tech, tray_name), (cx, cy) in zip(owned, cells):
                 tech_details = tech_data.get(tech)
                 tech_name = tech_details["name"].lower().replace(" ", "_") if tech_details else tech

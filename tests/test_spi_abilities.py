@@ -47,6 +47,14 @@ def test_other_factions_keep_per_tray_counts():
     assert FactionData.tech_count(spiral(military_tech=techs("military", count=2)), "grid") == 2
 
 
+def test_the_shared_line_keeps_the_order_the_tiles_were_bought(make_game):
+    game = make_game({"players": {"1": spiral()}, "board": {}, "available_techs": ["nar", "abs"]})
+    game.playerResearchTech("1", "nar", "nano")
+    game.playerResearchTech("1", "abs", "military")
+    # the wild tile is filed in the military tray but the line still shows it last
+    assert FactionData.tech_line(game.getPlayerObjectFromColor("blue")) == ["nar", "abs"]
+
+
 def test_line_is_full_at_seven_total_for_every_tray():
     six = spiral(military_tech=techs("military", count=3), grid_tech=techs("grid", count=3))
     full = spiral(military_tech=techs("military", count=4), grid_tech=techs("grid", count=3))

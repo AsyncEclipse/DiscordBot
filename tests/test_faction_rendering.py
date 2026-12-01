@@ -126,6 +126,9 @@ def test_faction_rendering(start_game, monkeypatch, faction):
     if faction == "wra":
         player["wraithSouls"] = 2
         player["wraithPowerSpent"] = 9
+    if faction == "spi":
+        # a wild tile filed in the military tray must still draw after the earlier nano tile
+        player.update(military_tech=["abs"], nano_tech=["nar"], tech_line=["nar", "abs"])
 
     drawing = DrawHelper(game.gamestate)
     image = drawing.player_area(player)
@@ -168,6 +171,10 @@ def test_faction_rendering(start_game, monkeypatch, faction):
         texts = [text for text, bounds in player_labels]
         assert texts.count("-9") == 3
         assert "1* UPG" in texts
+    if faction == "spi":
+        assert [path for path in loaded if "/technology/" in path] == [
+            "images/resources/components/technology/nano/tech_nano_robots.png",
+            "images/resources/components/technology/rare/tech_absorption_shield.png"]
     if faction == "heg":
         game.gamestate["board"]["000"]["owner"] = player["color"]
         drawing.player_area(player)

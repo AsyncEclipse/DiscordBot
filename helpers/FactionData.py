@@ -50,6 +50,14 @@ def tech_count(player, tray):
     return sum(len(player.get(f"{t}_tech", [])) for t in trays)
 
 
+def tech_line(player):
+    """The tiles on a shared line, in the order they were bought (tray order for a save that predates it)."""
+    line = player.get("tech_line")
+    if line is not None:
+        return line
+    return [tech for tray in ("military", "grid", "nano") for tech in player.get(f"{tray}_tech", [])]
+
+
 def tech_track_vp(player):
     """End-game VP by number of Tech Tiles on one track."""
     return of(player).get("tech_track_vp", TECH_TRACK_VP)
