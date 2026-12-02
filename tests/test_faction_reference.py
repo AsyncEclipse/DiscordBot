@@ -1,6 +1,7 @@
 import json
 
 from helpers import FactionData
+from helpers.FactionReference import faction_references
 
 
 def test_starting_sector_lists_all_eight_planet_types():
