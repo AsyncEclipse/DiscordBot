@@ -6,8 +6,9 @@ two units drawn over each other, or a unit parked on a printed resource square
 or on the sector number. Checked with the union of every player colour, so a
 layout cannot be right for one colour and wrong for another.
 
-The orbital is not covered: its ring is larger than the free space on several
-tiles and its anchors are still being tuned.
+The orbital is not covered in general: its ring is larger than the free space on
+several tiles and its anchors are still being tuned. The Dread Armada home tile
+is checked on its own so its centred orbital cannot drift back to the edge.
 """
 import json
 
@@ -116,6 +117,22 @@ def test_units_keep_their_space_on_the_home_tile(faction):
         for j in range(i + 1, len(kinds)):
             overlap = int((cells[kinds[i]] & cells[kinds[j]]).sum())
             assert overlap == 0, f"{sector_id}: {kinds[i]} and {kinds[j]} overlap ({overlap}px)"
+
+
+def test_dread_orbital_is_centred_and_clear():
+    tile, printed = home("237")
+    orb = np.array(_image("orb.png").getchannel("A")) > 40
+    snap = tile["orb_snap"]
+    cell = place(printed.shape, orb, snap[0] - orb.shape[1] // 2, snap[1] - orb.shape[0] // 2)
+    assert int((cell & ~printed).sum()) == 0, "the orbital runs off the tile"
+    for key, square in square_boxes(tile, printed.shape).items():
+        assert int((cell & square).sum()) == 0, f"the orbital sits on {key}"
+    assert int((cell & number_box(tile, printed.shape)).sum()) == 0
+    for kind in UNITS:
+        unit = place(printed.shape, unit_alpha(kind), tile[f"{kind}_snap"][0] - UNIT // 2,
+                     tile[f"{kind}_snap"][1] - UNIT // 2)
+        assert int((cell & unit).sum()) == 0, f"the orbital overlaps the {kind} slot"
+    assert abs(snap[0] - 512) < 64 and abs(snap[1] - 445) < 64, "the orbital drifted off centre"
 
 
 @pytest.mark.parametrize("faction", COMMUNITY)
