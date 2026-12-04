@@ -1,10 +1,9 @@
 import asyncio
-from collections import Counter
 from urllib.parse import parse_qs, urlparse
 
 from commands.luminary_commands import LuminaryCommands, find_player
 from helpers.Luminary import (BASE_URL, antimatter_splitter, battle_url,
-                              board_ships, npc_fleet, npc_name, ship_stats)
+                              blueprint_fleet, npc_fleet, npc_name, ship_stats)
 from tests.fakes import FakeInteraction, player_stats
 
 DRE_INTERCEPTOR = {"hull": 0, "comp": 0, "shield": 0, "init": 2, "heal": 0,
@@ -12,13 +11,16 @@ DRE_INTERCEPTOR = {"hull": 0, "comp": 0, "shield": 0, "init": 2, "heal": 0,
                    "ion-m": 0, "plasma-m": 0, "soliton-m": 0, "antimatter-m": 0}
 
 
-def test_board_ships_counts_only_this_colour():
-    game = {"board": {
-        "1": {"player_ships": ["blue-int", "blue-cru", "blue-orb"]},
-        "2": {"player_ships": ["blue-int", "red-int", "ai-anc", "blue-mon"]},
-    }}
-    assert board_ships(game, "blue") == Counter(
-        {"interceptor": 2, "cruiser": 1, "orbital": 1})
+def test_blueprint_fleet_keeps_every_blueprint_visible():
+    player = player_stats("dre", color="brown")
+    player["cruiser_parts"][2] = "iod"
+    fleet = dict((preset, (count, stats))
+                 for preset, count, stats in blueprint_fleet(player))
+    assert all(count == 1 for count, _ in fleet.values())
+    assert fleet["cruiser"][1]["init"] == 4  # base 0 + nuclear drive 1 + ion disruptor 3
+    assert fleet["cruiser"][1]["ion"] == 2
+    assert fleet["dreadnought"][1]["hull"] == 2
+    assert "orbital" not in fleet
 
 
 def test_ship_stats_follow_the_players_blueprint():

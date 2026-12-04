@@ -4,7 +4,6 @@ Luminary (https://luminary.baysoft.dev) keeps a battle in its URL: `d` is the
 defender, `a` the attacker, and each ship type is `<fleet>.<preset>=<count>`.
 Stats that differ from the preset follow as `<fleet>.<preset>.<stat>=<n>`.
 """
-from collections import Counter
 from urllib.parse import urlencode
 
 from helpers.ShipHelper import PlayerShip
@@ -12,6 +11,9 @@ from helpers.ShipHelper import PlayerShip
 BASE_URL = "https://luminary.baysoft.dev/"
 PLAYER_SHIPS = {"int": "interceptor", "cru": "cruiser", "drd": "dreadnought",
                 "sb": "starbase", "orb": "orbital"}
+PARTS_KEYS = {"interceptor": "interceptor_parts", "cruiser": "cruiser_parts",
+              "dreadnought": "dread_parts", "starbase": "starbase_parts",
+              "orbital": "orb_parts"}
 NPC_SHIPS = {"anc": ("ancient", 2), "grd": ("guardian", 1), "gcds": ("gcds", 1)}
 DICE = {"yellow": "ion", "orange": "plasma", "blue": "soliton", "red": "antimatter"}
 WEAPON_KEYS = ("ion", "plasma", "soliton", "antimatter",
@@ -35,17 +37,6 @@ STARTING = {
 }
 
 
-def board_ships(gamestate, color):
-    """How many of each hull this colour has on the board."""
-    counts = Counter()
-    for tile in gamestate.get("board", {}).values():
-        for ship in tile.get("player_ships", []):
-            owner, _, kind = ship.partition("-")
-            if owner == color and kind in PLAYER_SHIPS:
-                counts[PLAYER_SHIPS[kind]] += 1
-    return counts
-
-
 def ship_stats(player, ship_type):
     """A PlayerShip's combat stats in Luminary's parameter names."""
     model = PlayerShip(player, ship_type)
@@ -63,12 +54,15 @@ def ship_stats(player, ship_type):
     return stats
 
 
-def player_fleet(gamestate, player):
-    """[(preset, count, stats)] for every hull the player has on the board."""
-    ships = board_ships(gamestate, player["color"])
-    return [(ship_type, count, ship_stats(player, ship_type))
-            for ship_type, count in ships.items()
-            if player.get(f"{ship_type}_parts")]
+def blueprint_fleet(player):
+    """[(preset, count, stats)] for every hull blueprint the player fields.
+
+    One of each blueprint is preloaded so its custom parts are visible in the
+    calculator; the quantities are edited there.
+    """
+    return [(ship_type, 1, ship_stats(player, ship_type))
+            for ship_type in PLAYER_SHIPS.values()
+            if player.get(PARTS_KEYS[ship_type])]
 
 
 def npc_preset(gamestate, code):

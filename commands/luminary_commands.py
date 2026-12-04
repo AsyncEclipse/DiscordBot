@@ -5,8 +5,8 @@ from discord import app_commands
 from discord.ext import commands
 
 from helpers.GamestateHelper import GamestateHelper
-from helpers.Luminary import (antimatter_splitter, battle_url, npc_fleet,
-                              npc_name, player_fleet)
+from helpers.Luminary import (antimatter_splitter, battle_url, blueprint_fleet,
+                              npc_fleet, npc_name)
 
 NPC_ALIASES = {"ancient": "anc", "anc": "anc", "guardian": "grd",
                "grd": "grd", "gcds": "gcds"}
@@ -48,7 +48,7 @@ class LuminaryCommands(commands.GroupCog, name="luminary"):
         return [choice for choice in choices
                 if current in choice.name.lower() or current in choice.value][:25]
 
-    @app_commands.command(name="compute", description="Open a Luminary battle link preloaded with your fleet")
+    @app_commands.command(name="compute", description="Open a Luminary battle link preloaded with your blueprints")
     @app_commands.describe(adversary="Ancient, Guardian, GCDS or a player in this game")
     @app_commands.autocomplete(adversary=adversary_autocomplete)
     async def compute(self, interaction: discord.Interaction, adversary: str):
@@ -58,10 +58,10 @@ class LuminaryCommands(commands.GroupCog, name="luminary"):
             await interaction.response.send_message(
                 "You are not a player in this game.", ephemeral=True)
             return
-        my_fleet = player_fleet(game.gamestate, me)
+        my_fleet = blueprint_fleet(me)
         if not my_fleet:
             await interaction.response.send_message(
-                "You have no ships on the board.", ephemeral=True)
+                "Your faction has no ship blueprints.", ephemeral=True)
             return
 
         npc = NPC_ALIASES.get(adversary.strip().lower())
@@ -80,10 +80,10 @@ class LuminaryCommands(commands.GroupCog, name="luminary"):
                 await interaction.response.send_message(
                     "Pick an opponent other than yourself.", ephemeral=True)
                 return
-            opponent_fleet = player_fleet(game.gamestate, opponent)
+            opponent_fleet = blueprint_fleet(opponent)
             if not opponent_fleet:
                 await interaction.response.send_message(
-                    f"{opponent.get('username') or opponent['name']} has no ships on the board.",
+                    f"{opponent.get('username') or opponent['name']} has no ship blueprints.",
                     ephemeral=True)
                 return
             opponent_name = opponent.get("username") or opponent["name"]
