@@ -7,7 +7,7 @@ from Buttons.Build import BuildButtons
 from Buttons.Move import MoveButtons
 from Buttons.Upgrade import UpgradeButtons
 from helpers.CombatHelper import Combat
-from tests.fakes import FakeInteraction, buttons, player_helper, player_stats, reload
+from tests.fakes import FakeChannel, FakeInteraction, buttons, player_helper, player_stats, reload
 
 
 def _fight(make_game, blue="dre", red="hyd", red_parts=None, ships=("blue-cru", "red-cru")):
@@ -199,6 +199,21 @@ def test_third_move_must_leave_the_largest_class_once(make_game):
     assert _movable(game, "interceptor", 3) == 0   # three equal classes
     game = _move_game(make_game, ships, moves=[("102", "int")])
     assert _movable(game, "interceptor", 2) == 2   # no class rule before the 3rd activation
+
+
+def test_move_origins_hide_and_explain_ships_that_already_moved(make_game, run):
+    game = _move_game(make_game, ["blue-int"], moves=[("101", "int")])
+    channel = FakeChannel()
+    run(MoveButtons.startMove(game, game.get_player(1), FakeInteraction(channel), "startMove_2", False))
+    assert not any(cid.startswith("FCIDblue_moveFrom_101_") for cid in buttons(channel))
+    assert any("Armada Orders" in str(content) for content, _ in channel.sent)
+
+
+def test_stale_move_from_explains_armada_orders(make_game, run):
+    game = _move_game(make_game, ["blue-cru"], moves=[("101", "cru")])
+    channel = FakeChannel()
+    run(MoveButtons.moveFrom(game, game.get_player(1), FakeInteraction(channel), "moveFrom_101_2"))
+    assert any("each Move activation must use a different ship" in str(content) for content, _ in channel.sent)
 
 
 def test_move_never_offers_a_batch_queue(make_game, run):
