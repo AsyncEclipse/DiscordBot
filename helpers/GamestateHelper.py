@@ -1107,17 +1107,21 @@ class GamestateHelper:
 
         self.gamestate["players"][str(player_id)].update({"color": color})
         self.gamestate["players"][str(player_id)].update(faction_data[faction])
+        player = self.gamestate["players"][str(player_id)]
+        community_parts = self.gamestate.get("community_parts", False)
+        starting_techs = []
+        for track in ("military_tech", "grid_tech", "nano_tech"):
+            player[track] = [FactionData.starting_tech(tech, community_parts) for tech in player.get(track, [])]
+            starting_techs += player[track]
         # Starting techs are copied in, not researched, so apply their activation bonus here.
         with open("data/techs.json", "r") as f:
             tech_data = json.load(f)
-        for tech in (faction_data[faction].get("military_tech", [])
-                     + faction_data[faction].get("grid_tech", [])
-                     + faction_data[faction].get("nano_tech", [])):
+        for tech in starting_techs:
             details = tech_data.get(tech, {})
             if details.get("activ1"):
-                self.gamestate["players"][str(player_id)][f"{details['activ1']}_apt"] += 1
+                player[f"{details['activ1']}_apt"] += 1
                 if details["activ1"] == "upgrade":
-                    self.gamestate["players"][str(player_id)][f"{details['activ1']}_apt"] += 1
+                    player[f"{details['activ1']}_apt"] += 1
         self.gamestate["players"][str(player_id)].update({"passed": False})
         self.gamestate["players"][str(player_id)].update({"perma_passed": False})
         name = self.gamestate["players"][str(player_id)]["player_name"]
@@ -1189,9 +1193,9 @@ class GamestateHelper:
         if not rift_cannon:
             excluded_techs.add("rican")
         if community_parts:
-            excluded_techs.update({"imh", "phs"})
+            excluded_techs.update(FactionData.COMMUNITY_TECH_SWAP)
         else:
-            excluded_techs.update({"imhmod", "phsmod"})
+            excluded_techs.update(FactionData.COMMUNITY_TECH_SWAP.values())
 
         for tech_id, tech_info in tech_data.items():
             if tech_id in excluded_techs:
