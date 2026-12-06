@@ -194,7 +194,8 @@ class UpgradeButtons:
             oldPart = player_helper.stats[f"old_{ship}_parts"][index]
             lab = part_stats[i]["name"]
             if oldPart != i:
-                lab += " (Loc: "+str(index)+")"
+                # say what removing it would reveal, instead of an opaque slot number
+                lab += f" → {part_stats.get(oldPart, {}).get('name', oldPart)}"
             part_details = part_stats.get(i)
             partName = part_details["name"].lower().replace(" ", "_") if part_details else i
             view.add_item(Button(label=lab, style=discord.ButtonStyle.red,
@@ -252,12 +253,18 @@ class UpgradeButtons:
 
         view.add_item(Button(label="Undo", style=discord.ButtonStyle.red,
                              custom_id=f"FCID{player['color']}_upgradeShip_{actions}_{ship}_{discTileUpgrade}_partsShown"))
+        base_part = player_helper.stats[f"old_{ship}_parts"][int(indexOfOldPart)]
         for i in available_parts:
             part_details = part_stats.get(i)
             partName = part_details["name"].lower().replace(" ", "_") if part_details else i
             if len(view.children) >= 25:
                 break
-            view.add_item(Button(label=part_stats[i]["name"], style=discord.ButtonStyle.blurple,
+            label = part_stats[i]["name"]
+            if i == "empty" and base_part != oldPart:
+                restored = ("the empty slot" if base_part == "empty"
+                            else part_stats.get(base_part, {}).get("name", base_part))
+                label += f" (restores {restored})"
+            view.add_item(Button(label=label, style=discord.ButtonStyle.blurple,
                                  custom_id=(f"FCID{player['color']}_chooseUpgrade_{actions}_{ship}_"
                                             f"{oldPart}_{i}_{indexOfOldPart}_{discTileUpgrade}"),
                                  emoji=Emoji.getEmojiByName(partName)))
