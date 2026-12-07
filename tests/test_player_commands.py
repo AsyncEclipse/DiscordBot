@@ -1,5 +1,6 @@
 import pytest
 
+from Buttons.Research import ResearchButtons
 from commands.player_commands import PlayerCommands
 from helpers.DrawHelper import DrawHelper
 from helpers.ShipHelper import PlayerShip
@@ -34,6 +35,22 @@ def test_adjust_faction_counter_persists_on_old_saves(make_game, run, faction, f
     run(command.adjust_faction_counter.callback(command, other_player, -3, player=interaction.user))
 
     assert reload(game).get_player(1)[field] == 0
+
+
+def test_adjust_faction_counter_changes_the_vorlons_next_tech_masters_surcharge(make_game, run):
+    player = player_stats("vor")
+    player.pop("faction_counters", None)
+    game = make_game({"players": {"1": player}})
+    interaction = FakeInteraction(FakeChannel("t-actions"), user_id=1)
+    command = PlayerCommands(None)
+    tech = {"track": "grid", "base_cost": 6, "min_cost": 4}
+    cost_before = ResearchButtons.calculate_cost(tech, "military", player)
+
+    run(command.adjust_faction_counter.callback(command, interaction, 2))
+
+    updated = reload(game).get_player(1)
+    assert updated["techMasterUses"] == 2
+    assert ResearchButtons.calculate_cost(tech, "military", updated) == cost_before + 2
 
 
 @pytest.mark.parametrize("faction, counter, feedback", [

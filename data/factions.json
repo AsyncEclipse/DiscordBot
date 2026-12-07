@@ -4155,6 +4155,9 @@
                         "first": 2,
                         "step": 1
                 },
+                "faction_counters": {
+                        "tech_master_uses": "techMasterUses"
+                },
                 "materials": 2,
                 "science": 3,
                 "money": 3,
