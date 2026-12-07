@@ -153,7 +153,7 @@ class PlayerHelper:
             return False
         has_player_pop = any(sum(tile.get(f"{kind}_pop", [])) > 0 for kind in (
             "money", "science", "material", "moneyadv", "scienceadv", "materialadv",
-            "orbital", "disc"))
+            "neutral", "neutraladv", "orbital", "disc"))
         if has_player_pop == last_cube:
             return False
         PlayerHelper(player.get("color"), player).adjust_wraith_souls(1)
