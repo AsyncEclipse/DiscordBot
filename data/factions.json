@@ -275,6 +275,9 @@
                         "hul"
                 ],
                 "magDiscTileUsed": false,
+                "faction_counters": {
+                        "mag_points": "magPartPoints"
+                },
                 "magPartPoints": 0
         },
         "lyr": {
@@ -3676,6 +3679,9 @@
                         "empty",
                         "hul"
                 ],
+                "faction_counters": {
+                        "souls": "wraithSouls"
+                },
                 "wraithSouls": 0,
                 "portrait_image": true
         },
