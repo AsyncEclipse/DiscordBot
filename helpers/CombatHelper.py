@@ -679,8 +679,22 @@ class Combat:
         suffix, emoji = Combat.getCombatantTag(game, pos, owner)
         label = f"Hit {Combat.translateShipAbrToName(shipType)}{suffix}"
         if slot:
-            label += f" #{int(slot) + 1} ({game.ship_damage(pos, ship)} damage)"
+            hp = Combat.ship_hp(game, owner, shipType)
+            label += f" #{int(slot) + 1} ({hp - game.ship_damage(pos, ship)}/{hp} HP)"
         return label, emoji
+
+    @staticmethod
+    def ship_hp(game: GamestateHelper, owner: str, shipType: str):
+        """A ship's printed hull as hit points: it is destroyed above its hull value."""
+        if owner == "ai":
+            advanced = game.gamestate["advanced_ai"]
+            worldsafar = game.gamestate["wa_ai"]
+            if shipType + "_type" in game.gamestate:
+                advanced = "adv" in game.gamestate[shipType + "_type"]
+                worldsafar = "wa" in game.gamestate[shipType + "_type"]
+            return AI_Ship(shipType, advanced, worldsafar).hull + 1
+        player = game.get_player_from_color(owner)
+        return PlayerShip(game.gamestate["players"][player], shipType).hull + 1
 
     @staticmethod
     def targetChoiceView(game, pos, targets, custom_id):
