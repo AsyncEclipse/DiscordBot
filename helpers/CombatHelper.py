@@ -2422,15 +2422,16 @@ class Combat:
     async def killPop(game: GamestateHelper, buttonID: str, interaction: discord.Interaction, player):
         pos = buttonID.split("_")[1]
         cube = buttonID.split("_")[2]
-        owner = game.gamestate["board"][pos]["owner"]
+        tile = game.gamestate["board"][pos]
+        owner = tile["owner"]
         advanced = ""
         if "adv" in cube:
             advanced = "advanced "
         msg = f"{player['username']} hit {advanced + cube.replace('adv', '')} population."
         await interaction.channel.send(msg)
+        had_population = any(count > 0 for count in tile[f"{cube}_pop"])
         game.remove_pop([cube + "_pop"], pos, game.get_player_from_color(owner), True)
-        if (cube.replace("adv", "") in ("money", "science", "material", "orbital", "disc")
-                and PlayerHelper.capture_wraith_soul(player, game.gamestate["board"][pos])):
+        if had_population and PlayerHelper.capture_wraith_soul(player, tile):
             game.update_player(PlayerHelper(game.get_player_from_color(player["color"]), player))
             await interaction.channel.send(
                 PlayerHelper.wraith_soul_message(player, game.get_tile_label(pos)))

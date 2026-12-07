@@ -275,6 +275,9 @@
                         "hul"
                 ],
                 "magDiscTileUsed": false,
+                "faction_counters": {
+                        "mag_points": "magPartPoints"
+                },
                 "magPartPoints": 0
         },
         "lyr": {
@@ -3676,6 +3679,9 @@
                         "empty",
                         "hul"
                 ],
+                "faction_counters": {
+                        "souls": "wraithSouls"
+                },
                 "wraithSouls": 0,
                 "portrait_image": true
         },
@@ -4148,6 +4154,9 @@
                 "tech_masters_extra": {
                         "first": 2,
                         "step": 1
+                },
+                "faction_counters": {
+                        "tech_master_uses": "techMasterUses"
                 },
                 "materials": 2,
                 "science": 3,
