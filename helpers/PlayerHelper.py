@@ -125,16 +125,18 @@ class PlayerHelper:
         return (f"\n> Adjusted influence discs from {before} to {amount}")
     
     def adjust_mag_points(self, adjustment):
-        before = self.stats.get("magPartPoints",0)
-        amount = max(0, self.stats.get("magPartPoints",0) + adjustment)
-        self.stats["magPartPoints"] = amount
-        return (f"\n> Adjusted magellan points for kept parts from {before} to {amount}")
+        before, amount = self.adjust_counter("magPartPoints", adjustment)
+        return f"\n> Adjusted magellan points for kept parts from {before} to {amount}"
 
     def adjust_wraith_souls(self, adjustment):
-        before = self.stats.get("wraithSouls", 0)
-        amount = max(0, before + adjustment)
-        self.stats["wraithSouls"] = amount
+        before, amount = self.adjust_counter("wraithSouls", adjustment)
         return f"\n> Adjusted souls captured from {before} to {amount}"
+
+    def adjust_counter(self, field, adjustment):
+        before = self.stats.get(field, 0)
+        amount = max(0, before + adjustment)
+        self.stats[field] = amount
+        return before, amount
 
     @staticmethod
     def wraith_soul_message(player, tile_label):
@@ -153,7 +155,7 @@ class PlayerHelper:
             return False
         has_player_pop = any(sum(tile.get(f"{kind}_pop", [])) > 0 for kind in (
             "money", "science", "material", "moneyadv", "scienceadv", "materialadv",
-            "orbital", "disc"))
+            "neutral", "neutraladv", "orbital", "disc"))
         if has_player_pop == last_cube:
             return False
         PlayerHelper(player.get("color"), player).adjust_wraith_souls(1)

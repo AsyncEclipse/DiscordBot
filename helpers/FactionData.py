@@ -32,6 +32,13 @@ TECH_TRACK = [-8, -6, -4, -3, -2, -1, 0, 0]
 TECH_TRACK_VP = [0, 0, 0, 0, 1, 2, 3, 5]
 CALL_TO_ARMS_MATERIALS = {"int": 1, "cru": 2, "drd": 3}
 TECH_MASTERS_EXTRA = {"first": 2, "step": 1}
+# The community parts option replaces a base tech with its modded twin everywhere.
+COMMUNITY_TECH_SWAP = {"imh": "imhmod", "phs": "phsmod"}
+
+
+def starting_tech(tech, community_parts):
+    """A faction's printed starting tech, or its community twin when that option is on."""
+    return COMMUNITY_TECH_SWAP.get(tech, tech) if community_parts else tech
 
 
 def tech_track(player):
