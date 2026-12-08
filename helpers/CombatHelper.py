@@ -1507,6 +1507,9 @@ class Combat:
                 await interaction.channel.send("That initiative step is no longer valid. Use the current prompt.")
                 return
         if speed != 1000:
+            if tile.get("unresolvedHits", 0) > 0:
+                await interaction.channel.send("Assign the pending hits before rolling again.")
+                return
             step = [speed, colorOrAI]
             rolled = tile.get("rolledSteps", [])
             if step in rolled:

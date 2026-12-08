@@ -58,6 +58,38 @@ def test_the_pending_step_itself_still_rolls(make_game, run):
     assert [pending[0], pending[1]] in tile.get("rolledSteps", [])
 
 
+def test_refreshed_roll_waits_for_missile_hit_assignment(make_game, no_random, run):
+    game = missile_battle(make_game)
+    game.add_units(["red-int"], POS)
+    game.setAttackerAndDefender(["red"], ["blue"], POS)
+    interaction = FakeInteraction()
+    run(Combat.promptNextSpeed(game, POS, interaction.channel, False))
+
+    tile = game.gamestate["board"][POS]
+    missile_speed = tile["currentSpeed"]
+    no_random([6, 1, 6])
+    run(Combat.rollDice(game, f"rollDice_{POS}_blue_{missile_speed}_deleteMsg", interaction))
+    assert tile["unresolvedHits"] == 1
+    assert tile["rolledSteps"] == [[missile_speed, "blue"]]
+    target_button = next(button for button in offered_ids(interaction)
+                         if button.startswith(f"FCIDblue_assignHitTo_{POS}_blue_red-cru"))
+
+    red_speed = next(speed for speed, color in speeds(game) if color == "red")
+    run(Combat.refreshImage(game, f"refreshImage_{POS}", interaction))
+    roll_button = f"FCIDred_rollDice_{POS}_red_{red_speed}_attacker"
+    assert roll_button in offered_ids(interaction)
+    red_roll = roll_button.removeprefix("FCIDred_")
+    run(Combat.rollDice(game, red_roll, interaction))
+
+    assert [red_speed, "red"] not in tile["rolledSteps"]
+    assert interaction.channel.sent[-1][0] == "Assign the pending hits before rolling again."
+
+    run(Combat.assignHitTo(game, target_button.removeprefix("FCIDblue_"), interaction, True))
+    assert tile["unresolvedHits"] == 0
+    run(Combat.rollDice(game, red_roll, interaction))
+    assert [red_speed, "red"] in tile["rolledSteps"]
+
+
 @pytest.mark.parametrize("resume", [False, True])
 def test_new_matchup_pings_the_first_roller_after_refresh(make_game, run, resume):
     game = make_game({"player_count": 3, "players": {
