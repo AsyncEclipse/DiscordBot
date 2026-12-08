@@ -411,6 +411,11 @@ class ResearchButtons:
         if buttonID.endswith("_setup") and not is_setup:
             await interaction.followup.send("That pre-game purchase is already finished.", ephemeral=True)
             return False
+        if not is_setup and (tech not in game.gamestate["available_techs"] or tech in player_helper.getTechs()):
+            # A Tech Masters menu left open by an earlier press can name a tile that press already took.
+            await interaction.followup.send("That technology is no longer available. Use the latest prompt.",
+                                            ephemeral=True)
+            return False
         if is_setup:
             if (tech not in game.gamestate["available_techs"] or tech in player_helper.getTechs()
                     or tech_type not in ("any", "military", "grid", "nano")
