@@ -13,8 +13,8 @@ def test_dread_armada_home_sector_data():
     assert sector["name"] == "Apocalypse Rift"
     assert sector["type"] == "home"
     assert sector["ring"] == 2
-    assert sector["vp"] == 0
-    assert sector["artifact"] == 0
+    assert sector["vp"] == 3
+    assert sector["artifact"] == 1
     assert sector["wormholes"] == [0, 1, 3, 4]
     assert sector["money_pop"] == [1]
     assert sector["moneyadv_pop"] == [0]
