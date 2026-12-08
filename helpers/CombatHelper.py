@@ -246,10 +246,15 @@ class Combat:
         return any(mode.get("planets") for mode in modes.values())
 
     @staticmethod
-    def clear_phase_module(game: GamestateHelper, pos: str):
+    def clear_phase_module(game: GamestateHelper, pos: str, keep_shift_ports: bool = False):
         tile = game.gamestate["board"].get(pos, {})
-        for key in ("phaseModes", "phaseModuleReady", "phaseModuleColors", "phaseModulePrompted"):
+        for key in ("phaseModes", "phaseModuleReady", "phaseModuleColors", "phaseModulePrompted",
+                    "shiftPortBombing"):
             tile.pop(key, None)
+        if keep_shift_ports:
+            # the battle's shift ports still arm the population roll; the next combat here clears them
+            game.update()
+            return
         for color in tile.pop("shiftPortColors", []):
             ports = game.getPlayerObjectFromColor(color).get("shiftPorts", {})
             ports.pop(pos, None)
@@ -283,6 +288,7 @@ class Combat:
         tile.pop("lyraRerollToken", None)
         tile.pop("rolledSteps", None)
         tile.pop("currentSpeed", None)
+        tile.pop("unresolvedHits", None)  # a leftover count would block every roll
         game.setCurrentRoller(None, pos)
         for side in sides:
             for player in side:
@@ -378,6 +384,8 @@ class Combat:
                            "you may use this to drop population after taking control of the sector.")
                 asyncio.create_task(thread2.send(message, view=view3))
             else:
+                if Combat.shift_port_ships(game, winner, pos):
+                    await Combat.offerBombingShiftPorts(game, thread2, pos, winner)
                 view = View()
                 view.add_item(Button(label="Roll to Destroy Population", style=discord.ButtonStyle.green,
                                      custom_id=f"FCID{winner}_rollDice_{pos}_{winner}_1000_deleteMsg"))
@@ -3280,6 +3288,17 @@ class Combat:
                 " a class left unselected has an empty shift port.", view)
 
     @staticmethod
+    async def offerBombingShiftPorts(game: GamestateHelper, channel, pos: str, color: str):
+        """No battle here, so the shift ports are declared before the population roll (it waits on them)."""
+        Combat.clear_phase_module(game, pos)  # drop choices left from an earlier combat
+        tile = game.gamestate["board"][pos]
+        tile.update({"phaseModuleColors": [color], "shiftPortColors": [color],
+                     "phaseModuleReady": {}, "shiftPortBombing": True})
+        game.update()
+        content, view = Combat.shift_port_view(game, color, pos)
+        await channel.send(content, view=view)
+
+    @staticmethod
     def shift_port_summary(player, pos):
         with open("data/parts.json", "r") as f:
             parts = json.load(f)
@@ -3291,7 +3310,8 @@ class Combat:
         """(tile, player) while this player's shift port declaration is still open, else None."""
         pos, color = customID.split("_")[1:3]
         tile = game.gamestate["board"].get(pos, {})
-        if color not in tile.get("shiftPortColors", []) or tile.get("phaseModuleReady", {}).get(color):
+        if (color not in tile.get("shiftPortColors", []) or color not in tile.get("phaseModuleColors", [])
+                or tile.get("phaseModuleReady", {}).get(color)):
             return None
         return tile, game.getPlayerObjectFromColor(color)
 
@@ -3339,6 +3359,11 @@ class Combat:
         await interaction.message.edit(
             content=(f"{player['player_name']} has finished shifting. Shift ports: "
                      f"{Combat.shift_port_summary(player, pos)}. Unselected ports are empty."), view=None)
+        if tile.pop("shiftPortBombing", None):
+            tile.pop("phaseModuleColors", None)
+            game.update()
+            await interaction.channel.send(f"{player['player_name']}, you may now roll to destroy population.")
+            return
         await Combat.promptWhenDeclared(game, pos, interaction.channel)
 
     @staticmethod
@@ -3530,7 +3555,8 @@ class Combat:
         game.gamestate["board"][pos].pop("lyraRerollToken", None)
         game.gamestate["board"][pos].pop("firstShotPhase", None)
         game.gamestate["board"][pos].pop("firstShotSide", None)
-        Combat.clear_phase_module(game, pos)
+        game.gamestate["board"][pos].pop("unresolvedHits", None)
+        Combat.clear_phase_module(game, pos, keep_shift_ports=True)
 
 
     @staticmethod

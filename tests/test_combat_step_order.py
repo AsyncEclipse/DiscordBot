@@ -90,6 +90,14 @@ def test_refreshed_roll_waits_for_missile_hit_assignment(make_game, no_random, r
     assert [red_speed, "red"] in tile["rolledSteps"]
 
 
+
+def test_new_combat_drops_a_leftover_hit_count(make_game, run):
+    game = missile_battle(make_game)
+    game.gamestate["board"][POS]["unresolvedHits"] = 2  # prompts nobody clicked last battle
+    game.update()
+    run(Combat.startCombat(game, FakeInteraction().channel, POS))
+    assert "unresolvedHits" not in game.gamestate["board"][POS]
+
 @pytest.mark.parametrize("resume", [False, True])
 def test_new_matchup_pings_the_first_roller_after_refresh(make_game, run, resume):
     game = make_game({"player_count": 3, "players": {

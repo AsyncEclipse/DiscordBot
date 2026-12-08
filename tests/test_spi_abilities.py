@@ -215,6 +215,29 @@ def test_choice_is_cleared_when_the_pairing_ends(make_game):
     assert "shiftPortColors" not in game.gamestate["board"]["101"]
 
 
+
+def test_battle_end_keeps_ports_for_the_population_roll(make_game):
+    game = shift_game(make_game)
+    channel = FakeChannel()
+    offer(game, channel)
+    pick(game, channel, "cruiser", "hul")
+    Combat.clear_phase_module(game, "101", keep_shift_ports=True)
+    assert PlayerShip(game.getPlayerObjectFromColor("blue"), "cruiser", "101").hull == 2
+    assert "no longer current" in pick(game, channel, "cruiser", "ioc").followup.sent[0][0]
+
+
+def test_population_only_sector_declares_ports_before_rolling(make_game):
+    game = shift_game(make_game, red_ships=())
+    channel = FakeChannel()
+    asyncio.run(Combat.offerBombingShiftPorts(game, channel, "101", "blue"))
+    inter = FakeInteraction(channel)
+    asyncio.run(Combat.rollDice(game, "rollDice_101_blue_1000_deleteMsg", inter))
+    assert "Declare Phase Module" in channel.sent[-1][0]
+    pick(game, channel, "cruiser", "ioc")
+    asyncio.run(Combat.shiftPortDone(game, "shiftPortDone_101_blue", FakeInteraction(channel)))
+    assert "may now roll" in channel.sent[-1][0]
+    assert len(PlayerShip(game.getPlayerObjectFromColor("blue"), "cruiser", "101").dice) == 2
+
 def test_combat_waits_for_shift_ports_then_starts_once(make_game, monkeypatch):
     game = shift_game(make_game)
     channel = FakeChannel()
