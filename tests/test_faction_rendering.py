@@ -126,6 +126,9 @@ def test_faction_rendering(start_game, monkeypatch, faction):
     if faction == "wra":
         player["wraithSouls"] = 2
         player["wraithPowerSpent"] = 9
+    if faction == "spi":
+        # a wild tile filed in the military tray must still draw after the earlier nano tile
+        player.update(military_tech=["abs"], nano_tech=["nar"], tech_line=["nar", "abs"])
 
     drawing = DrawHelper(game.gamestate)
     image = drawing.player_area(player)
@@ -162,20 +165,20 @@ def test_faction_rendering(start_game, monkeypatch, faction):
         assert_nebula_rotation(game, drawing, monkeypatch)
     if faction == "tur":
         assert_turtugan_layout(game, drawing, player, player_labels)
-    if faction in ("kur", "tur"):
-        texts = {text for text, _bounds in player_labels}
-        assert "+1 CMP" in texts
-        assert "+1 HULL" in texts
+    # base stats are badges in the class images, never text under the blueprints
+    assert not any(text.endswith((" CMP", " HULL", " PWR")) for text, _bounds in player_labels)
     if faction == "vor":
         texts = [text for text, bounds in player_labels]
         assert texts.count("-9") == 3
         assert "1* UPG" in texts
+    if faction == "spi":
+        assert [path for path in loaded if "/technology/" in path] == [
+            "images/resources/components/technology/nano/tech_nano_robots.png",
+            "images/resources/components/technology/rare/tech_absorption_shield.png"]
     if faction == "heg":
         game.gamestate["board"]["000"]["owner"] = player["color"]
         drawing.player_area(player)
         assert "Pride: +2 VP" in {text for text, bounds in labels}
-    if faction == "kur":
-        assert "3 PWR" in {text for text, _bounds in player_labels}
     if faction == "wul":
         assert not any(path.endswith("/blueprint_interceptor.png") for path in loaded)
         with monkeypatch.context() as patch:

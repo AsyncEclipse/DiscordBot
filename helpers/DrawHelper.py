@@ -1037,9 +1037,28 @@ class DrawHelper:
         scale = 196 / 348
         # the image cache holds boards at 895px, too small for the tray, so read the full art
         tray = Image.open(f"images/resources/components/factions/{FactionData.artwork_name(player['name'])}_board.png")
-        tray = tray.convert("RGBA").crop((1340, 980, 4020, 2130))
+        mind = FactionData.has(player, "mind")
+        crop = (1450, 948, 3920, 2130) if mind else (1340, 980, 4020, 2130)
+        tray = tray.convert("RGBA").crop(crop)
         tray = tray.resize((int(tray.width * scale), int(tray.height * scale)))
         origin = (x0 + 30 - int(136 * scale), 20 - int(30 * scale))
+        if mind:
+            origin = (x0, 0)
+            context.paste(tray, origin)
+            # one diagonal line on the board; cell corners in board pixels, techs of every tray fill it in order
+            cells = [(1475, 999), (1823, 999), (2171, 999), (2520, 1386), (2868, 1769), (3216, 1769), (3565, 1769)]
+            tray_of = {tech: tray for tray in ("military", "grid", "nano") for tech in player[f"{tray}_tech"]}
+            owned = [(tech, tray_of[tech]) for tech in FactionData.tech_line(player)]
+            for (tech, tray_name), (cx, cy) in zip(owned, cells):
+                tech_details = tech_data.get(tech)
+                tech_name = tech_details["name"].lower().replace(" ", "_") if tech_details else tech
+                path = f"images/resources/components/technology/{tray_name}/tech_{tech_name}.png"
+                if not os.path.exists(path):
+                    path = f"images/resources/components/technology/rare/tech_{tech_name}.png"
+                tile = self.use_image(path)
+                context.paste(tile, (origin[0] + int((cx - crop[0]) * scale) + 2, origin[1] + int((cy - crop[1]) * scale) + 6),
+                              mask=tile)
+            return
         context.paste(tray, origin)
         # the Horde's four slots sit on every other printed position
         step = 6 // (len(FactionData.tech_track_display(player)) - 1)
@@ -1475,27 +1494,26 @@ class DrawHelper:
                                   mask=part_image)
                     muon_count += 1
                     continue
+                # blend, don't paste: a masked paste copies an overlay part's alpha into the slot
                 if cells:
-                    context.paste(part_image, cells[counter], mask=part_image)
+                    context.alpha_composite(part_image.convert("RGBA"), cells[counter])
                     continue
 
                 # Scale coordinates based on square size, original square was 58
-                x, y = coords[counter]  
+                x, y = coords[counter]
                 if shipType == "interceptor":
-                    y+=8
-                    x-=5
+                    y += 8
+                    x -= 5
                 elif shipType == "cruiser":
-                    x+= 35
+                    x += 35
                 elif shipType == "dreadnought":
                     x += 47
                 else:
-                    x +=78
-                    y+=8
-                scaled_x = refX + int(x * square_size / 58)  
-                scaled_y = int(y * square_size / 58)  
-                
-                # Paste the image  
-                context.paste(part_image, (scaled_x, scaled_y+50), mask=part_image)  
+                    x += 78
+                    y += 8
+                scaled_x = refX + int(x * square_size / 58)
+                scaled_y = int(y * square_size / 58)
+                context.alpha_composite(part_image.convert("RGBA"), (scaled_x, scaled_y + 50))
         referenceX = 2220
         sizeOfSquare = 137
         if player.get("interceptor_parts"):
@@ -1515,25 +1533,6 @@ class DrawHelper:
             process_parts(player["starbase_parts"], sbCoord,referenceX,sizeOfSquare,"starbase", slot_cells.get("sb"))
 
         draw = ImageDraw.Draw(context)
-        chip_font = ImageFont.truetype("images/resources/arial.ttf", size=15)
-        for index, ship in enumerate(["int", "cru", "drd", "sb"]):
-            if ship == "int" and not player.get("interceptor_parts"):
-                continue
-            ship_key = PlayerHelper.blueprint_key(ship)
-            chips = []
-            if player.get(f"base_{ship_key}_comp", 0):
-                chips.append(f"+{player[f'base_{ship_key}_comp']} CMP")
-            if player.get(f"base_{ship_key}_hull", 0):
-                chips.append(f"+{player[f'base_{ship_key}_hull']} HULL")
-            if player.get(f"base_{ship_key}_nrg", 0):
-                chips.append(f"{player[f'base_{ship_key}_nrg']} PWR")
-            origin_x = 2250 + 550 * index + (161 if ship == "sb" else 0) + 16
-            for chip_index, chip in enumerate(chips):
-                x = origin_x + chip_index * 78
-                y = 470
-                draw.rounded_rectangle((x, y, x + 70, y + 24), radius=5,
-                                       fill=(25, 38, 55), outline=(225, 225, 225), width=2)
-                draw.text((x + 35, y + 12), chip, (255, 255, 255), font=chip_font, anchor="mm")
         for ship, cells in slot_cells.items():
             # Spine Cannon slots keep the board's red (cannon) and yellow (augment) frame over the part
             # the augment frame sits below the cannon's, wrapping down past its slot as printed
@@ -1614,8 +1613,8 @@ class DrawHelper:
                         points += vp["vp_per_ancient_ship"]
         techTypes = ["military_tech", "grid_tech", "nano_tech"]
         tech_vp = FactionData.tech_track_vp(player)
-        for tType in techTypes:
-            count = len(player.get(tType, []))
+        for tType in techTypes[:1] if FactionData.has(player, "mind") else techTypes:
+            count = FactionData.tech_count(player, tType.replace("_tech", ""))
             if count < len(tech_vp):
                 points += tech_vp[count]
         points += self.centre_bonus(player)

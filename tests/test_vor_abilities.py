@@ -15,6 +15,7 @@ class FakeGame:
 
     def __init__(self, player):
         self.player = player
+        self.gamestate = {"available_techs": ["gas"]}
 
     def get_player_from_color(self, color):
         return "1"
@@ -23,6 +24,7 @@ class FakeGame:
         return []
 
     def playerResearchTech(self, player_id, tech, tech_type):
+        self.gamestate["available_techs"].remove(tech)
         self.player[f"{tech_type}_tech"].append(tech)
 
     def update_player(self, player_helper):
@@ -73,6 +75,23 @@ def test_tech_masters_offers_every_tray_and_records_a_wrong_one(run):
     assert player["military_tech"] == ["gas"]
     assert player["techMasterUses"] == 1
     assert player["science"] == 20 - 4
+
+
+def test_a_leftover_menu_cannot_take_a_tech_tile_twice(run):
+    # Two Tech Masters menus can be open for the same tile (a second-tech prompt, or a prompt kept
+    # from an earlier action). Answering the leftover one used to remove the tile from the tray twice.
+    player = player_stats("vor", science=40)
+    game = FakeGame(player)
+
+    run(ResearchButtons.getTech(game, player, PlayerHelper("1", player), FakeInteraction(),
+                                "getTech_gas_grid_tm"))
+    leftover = FakeInteraction()
+    run(ResearchButtons.getTech(game, player, PlayerHelper("1", player), leftover,
+                                "getTech_gas_grid_tm"))
+
+    assert player["grid_tech"] == ["gas"]
+    assert player["science"] == 38
+    assert "no longer available" in leftover.followup.sent[0][0]
 
 
 @pytest.mark.parametrize("grid_count", [0, 7])

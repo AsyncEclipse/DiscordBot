@@ -226,7 +226,7 @@ class TurnButtons:
                            interaction: discord.Interaction,  buttonID: str):
         resource_type = buttonID.split("_")[1]
         resource_type2 = buttonID.split("_")[2]
-        trade_value = player["trade_value"]
+        trade_value = FactionData.trade_value(player, resource_type)
         if trade_value > player[resource_type]:
             await interaction.channel.send(f"{player['player_name']} does not have enough {resource_type} to trade.")
             return
@@ -239,11 +239,11 @@ class TurnButtons:
     @staticmethod
     async def offerBankruptcyResolution(interaction: discord.Interaction, p1: PlayerHelper):
         view = View()
-        trade_value = p1.stats['trade_value']
         view.add_item(Button(label="Remove Control of A Sector", style=discord.ButtonStyle.blurple,
                              custom_id=f"FCID{p1.stats['color']}_removeInfluenceStart"))
         for resource_type, button_style in [("materials", discord.ButtonStyle.gray),
                                             ("science", discord.ButtonStyle.gray)]:
+            trade_value = FactionData.trade_value(p1.stats, resource_type)
             if p1.stats[resource_type] >= trade_value:
                 view.add_item(Button(label=f"Trade {trade_value} {resource_type.capitalize()}",
                                      style=button_style,
@@ -698,7 +698,7 @@ class TurnButtons:
             player_helper.stats.pop("phaseBuildsThisAction", None)
             player_helper.stats.pop("phaseSwappedThisAction", None)
         for key in ("midasBoost", "infinitePossibilitiesUsed", "battleFocusUsed",
-                    "adaptiveUndo", "upgradeUndo", "infiniteUpgradeReturn", "infiniteUpgradeAvailable",
+                    "armadaBuiltClasses", "armadaMoves", "adaptiveUndo", "upgradeUndo", "infiniteUpgradeReturn", "infiniteUpgradeAvailable",
                     "researchUpgrade", "exploreFinishMessage"):
             player_helper.stats.pop(key, None)
         game.update_player(player_helper)

@@ -362,4 +362,39 @@ def faction_references(community_factions=True):
                          "- Home system The Cattery (#276)."])
     send_community_sheet(message, "hegemony_board.png")
 
+    message = "\n".join(["# Dread Armada",
+                         FactionData.starting_sector_line("dre", sectors),
+                         "- Start with Plasma Cannon in the Military Tech track, and 1 Cruiser in place of the"
+                         " Interceptor.",
+                         "- **Bloodlust:** Their focus on killing at their own expense results in an extra +1 to"
+                         " Hit and a +1 to be Hit. This applies after shields etc, so the Armada always hit on at"
+                         " least a 5, and are hit on at least a 5.",
+                         "- **Armada Orders:** Build & Upgrade: The first 3 activations may not be spent on the"
+                         " same class of ships. Move: Each must be a different ship, and 2 of the activations must"
+                         " be on a smaller class of ship than the other.",
+                         "- **Call to Glory:** The Armada get Bonus Materials for each ship lost in battles in"
+                         " sectors they do not control. INT=1 Mat, CRU=2 Mats, DREAD=3 Mats",
+                         "- Start with 2 Money / 3 Science / 3 Materials, 3 Colony Ships, standard trade (3:1)."
+                         " Five reputation slots: two Mixed, three Reputation only.",
+                         "- Activations: Explore 1, Research 1, Upgrade 3, Build 3, Move 3, Influence 2.",
+                         "- Ships: -1 Cost, -1 Speed, Less Power (Dread exempt).",
+                         "- Home system Apocalypse Rift (#237). The printed #234 is taken, so the bot uses 237."])
+    send_community_sheet(message, "dread_board.png")
+
+    message = "\n".join(["# The Spiral",
+                         FactionData.starting_sector_line("spi", sectors),
+                         "- Start with the cheapest tech.",
+                         "- **Mind:** Has single tech line that can contain tech from any tray. When selected as"
+                         " your empire, take a Tech Tile with the lowest printed cost (in case of ties, you choose).",
+                         "- **Body:** Instead of a computer (Ion Cannon for interceptor), each ship has a shift port."
+                         " Before combat in each sector, for the shift port on each class of ship, select Ion"
+                         " Cannon/Hull/Basic Computer. After researching your 5th technology, the options become"
+                         " Plasma Cannon/ Improved Hull/Positron Computer. You can only shift into options you can power.",
+                         "- Start with 3 Materials / 2 Science / 2 Money, 3 Colony Ships, standard ships."
+                         " Trade: Science 2:1, Money and Materials 3:1. Four reputation slots.",
+                         "- Activations: Explore 1, Research 1, Upgrade 2, Build 2, Move 2, Influence 2."
+                         " Influence flips 1 Colony Ship.",
+                         "- Home system Spiralis (#257). The printed #255 is taken, so the bot uses 257."])
+    send_community_sheet(message, "spiral_board.png")
+
     return references

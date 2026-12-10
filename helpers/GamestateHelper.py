@@ -1059,8 +1059,7 @@ class GamestateHelper:
                         msg += str(num) + " "
                     if self.gamestate["board"][position]["owner"] != 0:
                         playerObj = self.getPlayerObjectFromColor(self.gamestate["board"][position]["owner"])
-                        maxTech = max(len(playerObj["grid_tech"]), len(playerObj["military_tech"]))
-                        maxTech = max(maxTech, len(playerObj["nano_tech"]))
+                        maxTech = max(FactionData.tech_count(playerObj, tray) for tray in ("grid", "military", "nano"))
                         total += maxTech
                     msg += (f"\nThe sum of that and the owners highest tech track ({str(total)})"
                             f" was compared against the round ({rnd}) and found to be ")
@@ -1249,7 +1248,11 @@ class GamestateHelper:
 
     def playerResearchTech(self, playerid, tech, techType):
         self.gamestate["available_techs"].remove(tech)
-        self.gamestate["players"][playerid][f"{techType}_tech"].append(tech)
+        player = self.gamestate["players"][playerid]
+        if FactionData.has(player, "mind"):
+            # a shared line shows the tiles in the order they were bought, not in tray order
+            player["tech_line"] = FactionData.tech_line(player) + [tech]
+        player[f"{techType}_tech"].append(tech)
         with open("data/techs.json", "r") as f:
             tech_data = json.load(f)
         tech_details = tech_data.get(tech)
@@ -1262,7 +1265,10 @@ class GamestateHelper:
 
     def playerReturnTech(self, playerid, tech, techType):
         self.gamestate["available_techs"].append(tech)
-        self.gamestate["players"][playerid][f"{techType}_tech"].remove(tech)
+        player = self.gamestate["players"][playerid]
+        player[f"{techType}_tech"].remove(tech)
+        if FactionData.has(player, "mind"):
+            player["tech_line"] = [owned for owned in FactionData.tech_line(player) if owned != tech]
         with open("data/techs.json", "r") as f:
             tech_data = json.load(f)
         tech_details = tech_data.get(tech)

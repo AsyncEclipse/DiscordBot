@@ -44,7 +44,7 @@ ANSWER_BUTTONS = ("selectDiscTile", "exploreDiscoveryTile", "keepDiscForPoints",
                   "offerRelationsTo", "acceptRelationsWith", "declineRelationsWith", "formMinorRelations",
                   "reducePopFor", "addCubeToTrack", "drawReputation", "dontDrawReputation",
                   "ancientsCube", "setupTech", "reservedTile", "carapaceDone", "carapaceMissile",
-                  "wolfPack", "phaseModuleDone", "phaseModuleNone", "phaseBombing", "nineLives",
+                  "wolfPack", "cheapestTech", "shiftPortDone", "phaseModuleDone", "phaseModuleNone", "phaseBombing", "nineLives",
                   "lyraReroll", "lyraDecline",
                   "preGameOrbital", "midasNeutralPop", "declineSetupTech", "saveDiscoveryPart", "gain3resource",
                   "finishSetupResources", "placeHarvester", "harvesterResource")
@@ -343,6 +343,8 @@ class ButtonListener(commands.Cog):
             # deleting the offer makes the pre-game purchase one technology
             await interaction.message.delete()
             await ResearchButtons.startResearch(game, player, player_helper, interaction, False, setup=True)
+        elif customID.startswith("cheapestTech"):
+            task_result = await ResearchButtons.cheapestTech(game, player, player_helper, interaction, customID)
         elif customID.startswith("declineSetupTech"):
             task_result = await PreGameButtons.declineSetupTech(game, player, interaction)
         elif customID.startswith("placeWarpPortal"):
@@ -438,6 +440,10 @@ class ButtonListener(commands.Cog):
             await Combat.technoMagicDone(game, customID, player, interaction)
         elif customID.startswith("technoMagic"):
             await Combat.technoMagicUpgrade(game, customID, player, interaction, player_helper)
+        elif customID.startswith("shiftPortOption"):
+            await Combat.shiftPortOption(game, customID, interaction)
+        elif customID.startswith("shiftPortDone"):
+            await Combat.shiftPortDone(game, customID, interaction)
         elif customID.startswith("phaseModuleShip"):
             await Combat.phaseModuleShip(game, customID, interaction)
         elif customID.startswith("phaseModuleBack"):

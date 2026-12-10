@@ -51,6 +51,20 @@ def tech_track_max(player):
     return of(player).get("tech_track_max", 7)
 
 
+def tech_count(player, tray):
+    """Techs that count against a tray: one shared line (Mind) counts all three trays together."""
+    trays = ("military", "grid", "nano") if has(player, "mind") else (tray,)
+    return sum(len(player.get(f"{t}_tech", [])) for t in trays)
+
+
+def tech_line(player):
+    """The tiles on a shared line, in the order they were bought (tray order for a save that predates it)."""
+    line = player.get("tech_line")
+    if line is not None:
+        return line
+    return [tech for tray in ("military", "grid", "nano") for tech in player.get(f"{tray}_tech", [])]
+
+
 def tech_track_vp(player):
     """End-game VP by number of Tech Tiles on one track."""
     return of(player).get("tech_track_vp", TECH_TRACK_VP)
@@ -61,6 +75,20 @@ def tech_track_display(player):
     track = tech_track(player)
     return [track[tech_track_max(player) - 1 - index]
             for index in range(tech_track_max(player))]
+
+
+def trade_value(player, resource):
+    """Resources of this kind that trade for 1 of another (science 2:1 for The Spiral)."""
+    return of(player).get(f"{resource}_trade_value", player["trade_value"])
+
+
+def trade_ratio_text(player):
+    """The player's trade ratio as text, naming any resource that trades differently."""
+    text = f"{player['trade_value']}:1"
+    for resource in ("materials", "money", "science"):
+        if trade_value(player, resource) != player["trade_value"]:
+            text += f", {resource} {trade_value(player, resource)}:1"
+    return text
 
 
 def call_to_arms_materials(player):

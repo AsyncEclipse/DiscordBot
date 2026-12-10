@@ -18,7 +18,7 @@ class ResearchButtons:
                                         ("grid", discord.ButtonStyle.green),
                                         ("nano", discord.ButtonStyle.gray)]:
             cost = ResearchButtons.calculate_cost(tech_details, tech_type, player)
-            if len(player[f"{tech_type}_tech"]) >= FactionData.tech_track_max(player) \
+            if FactionData.tech_count(player, tech_type) >= FactionData.tech_track_max(player) \
                     or (setup and cost > player["science"]):
                 continue
             view.add_item(Button(label=f"{tech_type.capitalize()} ({cost})",
@@ -31,10 +31,12 @@ class ResearchButtons:
 
     @staticmethod
     async def handle_specific_tech_selection(interaction: discord.Interaction, game: GamestateHelper,
-                                             player, player_helper: PlayerHelper, tech_details, tech_type, tech):
+                                             player, player_helper: PlayerHelper, tech_details, tech_type, tech,
+                                             free=False):
         pending_task = True
-        is_setup = [game.get_player_from_color(player["color"]), "setup_tech"] in game.preGameTasks()
-        cost = ResearchButtons.calculate_cost(tech_details, tech_type, player)
+        seat = game.get_player_from_color(player["color"])
+        is_setup = any([seat, task] in game.preGameTasks() for task in ("setup_tech", "cheapest_tech"))
+        cost = 0 if free else ResearchButtons.calculate_cost(tech_details, tech_type, player)
         surcharge = 0
         if (FactionData.has(player, "tech_masters") and tech_details["track"] != "any"
                 and tech_type != tech_details["track"]):
@@ -61,14 +63,13 @@ class ResearchButtons:
         else:
             paid = min(cost, player["science"])
             view = View()
-            trade_value = player['trade_value']
             val = paid
             for resource_type, button_style in [("materials", discord.ButtonStyle.gray),
                                                 ("money", discord.ButtonStyle.blurple)]:
-                if player[resource_type] >= trade_value:
+                if player[resource_type] >= FactionData.trade_value(player, resource_type):
                     ratio = FactionData.of(player).get("money_trade_ratio", 1) if resource_type == "money" else 1
-                    val += player[resource_type] // trade_value * ratio
-                    view.add_item(Button(label=f"Pay {trade_value} {resource_type.capitalize()}",
+                    val += player[resource_type] // FactionData.trade_value(player, resource_type) * ratio
+                    view.add_item(Button(label=f"Pay {FactionData.trade_value(player, resource_type)} {resource_type.capitalize()}",
                                          style=button_style,
                                          custom_id=f"FCID{player['color']}_payAtRatio_{resource_type}"))
             if player["colony_ships"] > 0 and FactionData.has(player, "colony_ship_resources"):
@@ -91,12 +92,12 @@ class ResearchButtons:
             if money_ratio > 1:
                 await interaction.channel.send(f"Attempted to pay a cost of {str(cost)}{msg}.\n"
                                                "Please pay the rest of the cost by trading other resources "
-                                               f"at your materials ratio of {trade_value}:1 or your money"
-                                               f" ratio of {trade_value}:{money_ratio}.")
+                                               f"at your materials ratio of {player['trade_value']}:1 or your money"
+                                               f" ratio of {player['trade_value']}:{money_ratio}.")
             else:
                 await interaction.channel.send(f"Attempted to pay a cost of {str(cost)}{msg}.\n"
                                                "Please pay the rest of the cost by trading other resources"
-                                               f" at your trade ratio ({trade_value}:1).")
+                                               f" at your trade ratio ({player['trade_value']}:1).")
             await interaction.channel.send("Payment buttons", view=view)
 
         if tech_details["art_pt"] != 0:
@@ -163,6 +164,51 @@ class ResearchButtons:
         return True
 
     @staticmethod
+    def cheapest_techs(game: GamestateHelper):
+        """The available Tech Tiles with the lowest printed cost (ties are the player's choice)."""
+        with open("data/techs.json", "r") as f:
+            tech_data = json.load(f)
+        available = [tech for tech in game.gamestate["available_techs"] if tech in tech_data]
+        lowest = min((tech_data[tech]["base_cost"] for tech in available), default=None)
+        return [tech for tech in available if tech_data[tech]["base_cost"] == lowest]
+
+    @staticmethod
+    async def offerCheapestTech(game: GamestateHelper, player, interaction: discord.Interaction):
+        """The Spiral take a Tech Tile with the lowest printed cost for free when selected as the empire."""
+        if not FactionData.has(player, "mind"):
+            return False
+        with open("data/techs.json", "r") as f:
+            tech_data = json.load(f)
+        view = View()
+        for tech in ResearchButtons.cheapest_techs(game):
+            view.add_item(Button(label=tech_data[tech]["name"], style=discord.ButtonStyle.blurple,
+                                 custom_id=f"FCID{player['color']}_cheapestTech_{tech}"))
+        if not view.children:
+            return False
+        await interaction.channel.send(f"{player['player_name']}, take one Tech Tile with the lowest printed cost"
+                                       " for free.", view=view)
+        return True
+
+    @staticmethod
+    async def cheapestTech(game: GamestateHelper, player, player_helper: PlayerHelper,
+                           interaction: discord.Interaction, buttonID: str):
+        tech = buttonID.split("_")[1]
+        if tech not in ResearchButtons.cheapest_techs(game):
+            await interaction.followup.send("That is not one of the cheapest available technologies.",
+                                            ephemeral=True)
+            return False
+        with open("data/techs.json", "r") as f:
+            tech_details = json.load(f)[tech]
+        # one shared line: the tray only matters for where a wild tile is filed
+        tech_type = "military" if tech_details["track"] == "any" else tech_details["track"]
+        message = interaction.message
+        result = await ResearchButtons.handle_specific_tech_selection(
+            interaction, game, player, player_helper, tech_details, tech_type, tech, free=True)
+        if result is not False:
+            await message.delete()
+        return result
+
+    @staticmethod
     async def offerAncientInstinctUpgrade(game: GamestateHelper, player, interaction: discord.Interaction,
                                          tech: str, tech_details):
         if not (FactionData.has(player, "upgrade_after_research")
@@ -196,11 +242,11 @@ class ResearchButtons:
         discount_track = tech_type
         prev_tech_count = 0
         if discount_track != "any":
-            prev_tech_count = min(len(player[f"{discount_track}_tech"]), max_techs - 1)
+            prev_tech_count = min(FactionData.tech_count(player, discount_track), max_techs - 1)
         else:
-            for track in ("nano_tech", "grid_tech", "military_tech"):
-                if len(player[track]) < max_techs:
-                    prev_tech_count = max(len(player[track]), prev_tech_count)
+            for track in ("nano", "grid", "military"):
+                if FactionData.tech_count(player, track) < max_techs:
+                    prev_tech_count = max(FactionData.tech_count(player, track), prev_tech_count)
         track = FactionData.tech_track(player)
         discount = track[max_techs - 1 - prev_tech_count]
         for rep in player["reputation_track"]:
@@ -254,13 +300,13 @@ class ResearchButtons:
                 if not setup and FactionData.has(player, "tech_masters") and tech_type != "any":
                     costs = [ResearchButtons.calculate_cost(tech_details, track, player)
                              for track in ("military", "grid", "nano")
-                             if len(player[f"{track}_tech"]) < FactionData.tech_track_max(player)]
+                             if FactionData.tech_count(player, track) < FactionData.tech_track_max(player)]
                     if not costs:
                         continue
                     cost = min(costs)
                 else:
                     max_techs = FactionData.tech_track_max(player)
-                    if tech_type != "any" and len(player[f"{tech_type}_tech"]) >= max_techs:
+                    if tech_type != "any" and FactionData.tech_count(player, tech_type) >= max_techs:
                         continue
                     cost = ResearchButtons.calculate_cost(tech_details, tech_type, player)
                 tech_groups[tech_type].append((tech, tech_details["name"], cost))
@@ -365,13 +411,18 @@ class ResearchButtons:
         if buttonID.endswith("_setup") and not is_setup:
             await interaction.followup.send("That pre-game purchase is already finished.", ephemeral=True)
             return False
+        if not is_setup and (tech not in game.gamestate["available_techs"] or tech in player_helper.getTechs()):
+            # A Tech Masters menu left open by an earlier press can name a tile that press already took.
+            await interaction.followup.send("That technology is no longer available. Use the latest prompt.",
+                                            ephemeral=True)
+            return False
         if is_setup:
             if (tech not in game.gamestate["available_techs"] or tech in player_helper.getTechs()
                     or tech_type not in ("any", "military", "grid", "nano")
                     or (tech_details["track"] != "any" and tech_type != tech_details["track"])
                     or ResearchButtons.calculate_cost(tech_details, tech_type, player) > player["science"]
                     or (tech_type != "any"
-                        and len(player[f"{tech_type}_tech"]) >= FactionData.tech_track_max(player))):
+                        and FactionData.tech_count(player, tech_type) >= FactionData.tech_track_max(player))):
                 await interaction.followup.send("That technology is unavailable or costs more than your initial science.",
                                                 ephemeral=True)
                 return False
@@ -381,7 +432,7 @@ class ResearchButtons:
             view = View()
             unavailable = []
             for track in ("military", "grid", "nano"):
-                if len(player[f"{track}_tech"]) >= max_techs:
+                if FactionData.tech_count(player, track) >= max_techs:
                     unavailable.append(f"{track.capitalize()} is full")
                     continue
                 cost = ResearchButtons.calculate_cost(tech_details, track, player)
@@ -407,7 +458,7 @@ class ResearchButtons:
             await interaction.followup.send(f"No eligible Tech Tray.{explanation}", ephemeral=True)
             return False
         if (not is_setup and tech_type in ("military", "grid", "nano")
-                and len(player[f"{tech_type}_tech"]) >= FactionData.tech_track_max(player)):
+                and FactionData.tech_count(player, tech_type) >= FactionData.tech_track_max(player)):
             await interaction.followup.send("That Tech Tray is full.", ephemeral=True)
             return False
         await interaction.message.delete()
@@ -423,7 +474,7 @@ class ResearchButtons:
     async def payAtRatio(game: GamestateHelper, player, player_helper: PlayerHelper,
                          interaction: discord.Interaction,  buttonID: str):
         resource_type = buttonID.split("_")[1]
-        trade_value = player["trade_value"]
+        trade_value = FactionData.trade_value(player, resource_type)
         if trade_value > player[resource_type]:
             await interaction.channel.send(f"{player['player_name']} does not have enough {resource_type} to trade.")
             return

@@ -18,6 +18,9 @@ from jproperties import Properties
 from helpers.ShipHelper import PlayerShip
 
 
+ARMADA_RANK = {"sb": 0, "int": 1, "cru": 2, "drd": 3}
+
+
 class MoveButtons:
     @staticmethod
     def getMoveQueueCount(buttonID: str):
@@ -43,38 +46,57 @@ class MoveButtons:
         return apt - moveCount + 1
 
     @staticmethod
-    def getMovableShipsOfType(game: GamestateHelper, player, origin: str, shipType: str):
-        shipName = f"{player['color']}-{game.getShipShortName(shipType)}"
+    def getMovableShipsOfType(game: GamestateHelper, player, origin: str, shipType: str, moveCount=None):
+        short = game.getShipShortName(shipType)
+        shipName = f"{player['color']}-{short}"
         ships = game.gamestate["board"][origin].get("player_ships", [])[:]
         movable = 0
         while shipName in ships and ExploreButtons.doesPlayerHaveUnpinnedShips(player, ships, game, origin):
             ships.remove(shipName)
             movable += 1
+        # Armada Orders; free moves (moveCount 0 or 8) and callers without a moveCount are exempt.
+        if (moveCount is not None and FactionData.has(player, "armada_orders")
+                and 1 <= int(moveCount) <= FactionData.action_apt(player, "move")):
+            moves = player.get("armadaMoves", [])
+            movable = max(0, movable - moves.count([origin, short]))  # a ship that moved cannot move again
+            if len(moves) == 2:  # 3rd activation: the largest class of the three must appear once
+                classes = [m[1] for m in moves] + [short]
+                top = max(classes, key=ARMADA_RANK.get)
+                if classes.count(top) > 1:
+                    movable = 0
+        return movable
+
+    @staticmethod
+    def getMovableShipTypes(game: GamestateHelper, player, origin: str, moveCount: str, ship_filter: str):
+        shipTypes = ["interceptor", "cruiser", "dreadnought"]
+        if FactionData.has(player, "harvester"):
+            shipTypes.append("starbase")
+        if ship_filter == "sb":
+            shipTypes = ["starbase"]
+        ships = game.gamestate["board"][origin].get("player_ships", [])
+        movable = []
+        for shipType in shipTypes:
+            key = {"dreadnought": "dread"}.get(shipType, shipType)
+            if not player.get(f"{key}_parts"):
+                continue
+            shipTest = f"{player['color']}-{game.getShipShortName(shipType)}"
+            if (shipTest in ships and MoveButtons.getMovableShipsOfType(game, player, origin, shipType, moveCount)
+                    and PlayerShip(player, shipType).getRange() > 0):
+                movable.append(shipType)
         return movable
 
     @staticmethod
     def buildShipTypeView(game: GamestateHelper, player, originT: str, moveCount: str,
                           ship_filter: str, nested: bool, phase: str):
         view = View()
-        shipTypes = ["interceptor", "cruiser", "dreadnought"]
-        if FactionData.has(player, "harvester"):
-            shipTypes.append("starbase")
-        if ship_filter == "sb":
-            shipTypes = ["starbase"]
         suffix = f"_herRegroup_{phase}" if nested else f"_{ship_filter}"
-        for shipType in shipTypes:
-            key = {"dreadnought": "dread"}.get(shipType, shipType)
-            if not player.get(f"{key}_parts"):
-                continue
+        for shipType in MoveButtons.getMovableShipTypes(game, player, originT, moveCount, ship_filter):
             ship = PlayerShip(player, shipType)
-            shipTest = f"{player['color']}-{game.getShipShortName(shipType)}"
-            movable = MoveButtons.getMovableShipsOfType(game, player, originT, shipType)
-            if shipTest in game.gamestate["board"][originT].get("player_ships", []) and movable and ship.getRange() > 0:
-                shipEmoji = Emoji.getEmojiByName(player['color'] + game.getShipShortName(shipType))
-                view.add_item(Button(label=f"{shipType.capitalize()} (Range: {ship.getRange()})", emoji=shipEmoji,
-                                     style=discord.ButtonStyle.blurple,
-                                     custom_id=(f"FCID{player['color']}_moveThisShip_{originT}"
-                                                f"_{shipType}_{moveCount}{suffix}")))
+            shipEmoji = Emoji.getEmojiByName(player['color'] + game.getShipShortName(shipType))
+            view.add_item(Button(label=f"{shipType.capitalize()} (Range: {ship.getRange()})", emoji=shipEmoji,
+                                 style=discord.ButtonStyle.blurple,
+                                 custom_id=(f"FCID{player['color']}_moveThisShip_{originT}"
+                                            f"_{shipType}_{moveCount}{suffix}")))
         if int(moveCount) > 1 and not nested:
             view.add_item(Button(label="Finish Action", style=discord.ButtonStyle.red,
                                  custom_id=f"FCID{player['color']}_finishAction"))
@@ -116,7 +138,7 @@ class MoveButtons:
         parts = buttonID.split("_")
         origin, shipType, moveCount, selected = parts[1], parts[2], parts[3], int(parts[4])
         nested, phase, _ship_filter, suffix = MoveButtons.getMoveQueueContext(buttonID, 5)
-        max_selected = min(MoveButtons.getMovableShipsOfType(game, player, origin, shipType),
+        max_selected = min(MoveButtons.getMovableShipsOfType(game, player, origin, shipType, moveCount),
                            MoveButtons.getRemainingMoveActivations(player, int(moveCount), nested))
         selected = min(selected + 1, max_selected)
         view = MoveButtons.buildMoveQueueView(player, origin, shipType, moveCount, selected, max_selected, suffix)
@@ -142,7 +164,7 @@ class MoveButtons:
         parts = buttonID.split("_")
         origin, shipType, moveCount, selected = parts[1], parts[2], parts[3], int(parts[4])
         nested, phase, _ship_filter, suffix = MoveButtons.getMoveQueueContext(buttonID, 5)
-        max_selected = min(MoveButtons.getMovableShipsOfType(game, player, origin, shipType),
+        max_selected = min(MoveButtons.getMovableShipsOfType(game, player, origin, shipType, moveCount),
                            MoveButtons.getRemainingMoveActivations(player, int(moveCount), nested))
         if selected < 1 or selected > max_selected:
             await interaction.followup.send("That many ships can no longer move from this sector.", ephemeral=True)
@@ -161,7 +183,7 @@ class MoveButtons:
             await interaction.channel.send("No move activations remain for the queued ship.")
             await MoveButtons.sendMoveContinuation(game, player, interaction, moveCount - 1)
             return
-        if (MoveButtons.getMovableShipsOfType(game, player, origin, shipType) < 1
+        if (MoveButtons.getMovableShipsOfType(game, player, origin, shipType, moveCount) < 1
                 or destination not in MoveButtons.getTilesInRange(
                     game, player, origin, PlayerShip(player, shipType).getRange(),
                     PlayerShip(player, shipType).getJumpDrive())
@@ -221,6 +243,7 @@ class MoveButtons:
             reset = player.pop("infinitePossibilitiesUsed", None) is not None
             reset = player.pop("moveActionCharged", None) is not None or reset
             reset = player.pop("pulsarMove", None) is not None or reset
+            reset = player.pop("armadaMoves", None) is not None or reset
             if FactionData.has(player, "raid") or FactionData.has(player, "regroup"):
                 player["herCrossUsed"] = False
                 player["herRaidCharged"] = False
@@ -231,6 +254,13 @@ class MoveButtons:
             ship_filter = buttonID.split("_")[2]
         view = View()
         tiles = MoveButtons.getListOfUnpinnedShipTiles(game, player, ship_filter)
+        armada_hidden = False
+        if (FactionData.has(player, "armada_orders") and not nested
+                and 1 <= int(moveCount) <= FactionData.action_apt(player, "move")):
+            movable_tiles = [tile for tile in tiles
+                             if MoveButtons.getMovableShipTypes(game, player, tile, moveCount, ship_filter)]
+            armada_hidden = len(movable_tiles) < len(tiles)
+            tiles = movable_tiles
         suffix = f"_herRegroup_{phase}" if nested else ""
         if not nested and ship_filter != "all":
             suffix = f"_{ship_filter}"
@@ -259,6 +289,9 @@ class MoveButtons:
         message = f"{player['player_name']} Select the tile you would like to move from"
         if raid_offer and not nested:
             message += ". Raid: this Move action also includes one Build activation"
+        if armada_hidden:
+            message += (". Armada Orders: each Move activation must use a different ship; "
+                        "ships that already moved this action are not shown")
         await interaction.channel.send(message, view=view)
         drawing = DrawHelper(game.gamestate)
         if len(tiles) > 0:
@@ -293,9 +326,15 @@ class MoveButtons:
             MoveButtons.addRegroupBackButton(view, player, phase)
         view.add_item(Button(label="Restart Turn", style=discord.ButtonStyle.gray,
                              custom_id=f"FCID{player['color']}_restartTurn"))
+        label = game.get_tile_label(originT)
+        content = f"{player['player_name']}, select the ship you would like to move from {label}"
+        if (FactionData.has(player, "armada_orders") and not nested
+                and 1 <= int(moveCount) <= FactionData.action_apt(player, "move")
+                and not MoveButtons.getMovableShipTypes(game, player, originT, moveCount, ship_filter)):
+            content = (f"{player['player_name']}, no ship can move from {label}. Armada Orders: each Move "
+                       f"activation must use a different ship, and the ships there already moved this action.")
         await interaction.message.delete()
-        await interaction.channel.send(f"{player['player_name']}, select the ship"
-                                       f" you would like to move from {game.get_tile_label(originT)}", view=view)
+        await interaction.channel.send(content, view=view)
 
     @staticmethod
     def getTilesInRange(game: GamestateHelper, player, origin: str, shipRange: int, jumpDrivePresent: int):
@@ -380,9 +419,10 @@ class MoveButtons:
         suffix = f"_herRegroup_{phase}" if nested else f"_{ship_filter}"
         ship = PlayerShip(player, shipType)
         shipRange = ship.getRange()
-        movable = MoveButtons.getMovableShipsOfType(game, player, originT, shipType)
+        movable = MoveButtons.getMovableShipsOfType(game, player, originT, shipType, moveCount)
         max_selected = min(movable, MoveButtons.getRemainingMoveActivations(player, int(moveCount), nested))
-        if not is_queued_move and max_selected > 1:
+        # Armada Orders: one ship per activation, so no batching
+        if not is_queued_move and max_selected > 1 and not FactionData.has(player, "armada_orders"):
             view = MoveButtons.buildMoveQueueView(player, originT, shipType, moveCount, 1, max_selected, suffix)
             await interaction.message.edit(content=(f"{player['player_name']}, select how many {shipType}s to move "
                                                    f"from {game.get_tile_label(originT)} "
@@ -446,6 +486,12 @@ class MoveButtons:
         moveCount = int(buttonID.split("_")[4])
         player_color = player["color"]
         shipName = f"{player_color}-{game.getShipShortName(shipType)}"
+        if FactionData.has(player, "armada_orders") and 1 <= moveCount <= FactionData.action_apt(player, "move"):
+            if MoveButtons.getMovableShipsOfType(game, player, originT, shipType, moveCount) < 1:
+                # a stale button, a ship that already moved, or a bad 3rd class
+                await interaction.channel.send(f"Armada Orders: no {shipType} can make that move now.")
+                return
+            player_helper.stats.setdefault("armadaMoves", []).append([destination, game.getShipShortName(shipType)])
         tile_ships = game.gamestate["board"][destination]["player_ships"]
         moved = game.move_unit(shipName, originT, destination)
         game.fixshipsOrder(destination)

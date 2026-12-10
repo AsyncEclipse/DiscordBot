@@ -187,12 +187,12 @@ class Combat:
         """The blueprint that pays the 2 Power for bombing: the one with the most power left."""
         player = game.getPlayerObjectFromColor(color)
         types = Combat.phase_ship_types(game, color, pos)
-        return max(types, key=lambda ship: PlayerShip(player, ship).energy, default=None)
+        return max(types, key=lambda ship: PlayerShip(player, ship, pos).energy, default=None)
 
     @staticmethod
     def phase_bombing_cost(game: GamestateHelper, color: str, pos: str):
         player = game.getPlayerObjectFromColor(color)
-        energy = max((PlayerShip(player, ship).energy
+        energy = max((PlayerShip(player, ship, pos).energy
                       for ship in Combat.phase_ship_types(game, color, pos)), default=0)
         return max(0, 2 - max(0, energy))
 
@@ -246,10 +246,20 @@ class Combat:
         return any(mode.get("planets") for mode in modes.values())
 
     @staticmethod
-    def clear_phase_module(game: GamestateHelper, pos: str):
+    def clear_phase_module(game: GamestateHelper, pos: str, keep_shift_ports: bool = False):
         tile = game.gamestate["board"].get(pos, {})
-        for key in ("phaseModes", "phaseModuleReady", "phaseModuleColors", "phaseModulePrompted"):
+        for key in ("phaseModes", "phaseModuleReady", "phaseModuleColors", "phaseModulePrompted",
+                    "shiftPortBombing"):
             tile.pop(key, None)
+        if keep_shift_ports:
+            # the battle's shift ports still arm the population roll; the next combat here clears them
+            game.update()
+            return
+        for color in tile.pop("shiftPortColors", []):
+            ports = game.getPlayerObjectFromColor(color).get("shiftPorts", {})
+            ports.pop(pos, None)
+            if not ports:
+                game.getPlayerObjectFromColor(color).pop("shiftPorts", None)
         game.update()
 
     @staticmethod
@@ -278,6 +288,7 @@ class Combat:
         tile.pop("lyraRerollToken", None)
         tile.pop("rolledSteps", None)
         tile.pop("currentSpeed", None)
+        tile.pop("unresolvedHits", None)  # a leftover count would block every roll
         game.setCurrentRoller(None, pos)
         for side in sides:
             for player in side:
@@ -373,6 +384,8 @@ class Combat:
                            "you may use this to drop population after taking control of the sector.")
                 asyncio.create_task(thread2.send(message, view=view3))
             else:
+                if Combat.shift_port_ships(game, winner, pos):
+                    await Combat.offerBombingShiftPorts(game, thread2, pos, winner)
                 view = View()
                 view.add_item(Button(label="Roll to Destroy Population", style=discord.ButtonStyle.green,
                                      custom_id=f"FCID{winner}_rollDice_{pos}_{winner}_1000_deleteMsg"))
@@ -457,7 +470,7 @@ class Combat:
                     ships.append((ship.speed, unit))
                 else:
                     player = game.get_player_from_color(colorOrAI)
-                    ship = PlayerShip(game.gamestate["players"][player], unitType)
+                    ship = PlayerShip(game.gamestate["players"][player], unitType, pos)
                     ships.append((ship.speed + Combat.phase_mode(
                         game, colorOrAI, pos, Combat.translateShipAbrToName(unitType)).get("speed", 0)
                         + Combat.solitary_hunter_bonus(game, pos, colorOrAI),
@@ -596,6 +609,11 @@ class Combat:
         if parts:
             msg += ": " + (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0])
         msg += "."
+        if colorOrAI != "ai" and FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "bloodlust"):
+            msg += "\nBloodlust: +1 to Hit after shields, and always hits on a 5 or 6."
+        elif any(c != "ai" and FactionData.has(game.getPlayerObjectFromColor(c), "bloodlust")
+                 for c in Combat.findPlayersInTile(game, pos)):
+            msg += "\nBloodlust: Dread ships are hit with +1 after shields, and always on a 5 or 6."
         if (speed < 90 and not pounce and game.gamestate["board"][pos].get("engagementRound", 1) == 1
                 and FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "pounce")):
             msg += "\nPounce does not apply: the other side shoots first in this engagement round."
@@ -627,7 +645,7 @@ class Combat:
                             ships.append((ship.speed+99, owner))
                 else:
                     player = game.get_player_from_color(owner)
-                    ship = PlayerShip(game.gamestate["players"][player], unitType)
+                    ship = PlayerShip(game.gamestate["players"][player], unitType, pos)
                     # a weaponless Harvester cannot shoot; it can still be targeted
                     if (FactionData.has(game.gamestate["players"][player], "harvester")
                             and unitType == "sb" and not ship.dice and not ship.missile):
@@ -729,11 +747,14 @@ class Combat:
                                      ignore_shields: bool = False):
         players = Combat.findPlayersInTile(game, pos)
         hittableShips = []
-        if dieVal == 1 or dieVal + computerVal < 6:
+        if dieVal == 1 or dieVal + computerVal + 2 < 6:  # +2: the most Bloodlust can add
             return hittableShips
+        # Bloodlust: +1 to Hit for a Dread roller and +1 to be Hit for a Dread target, after shields,
+        # with a floor of 5 (the Armada hit and are hit on at least a 5). Face 1 never hits.
+        bloodlust = colorOrAI != "ai" and FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "bloodlust")
         if len(players) < 2:
             if speed == 1000:
-                if dieVal == 6 or dieVal + computerVal > 5:
+                if dieVal == 6 or dieVal + computerVal + bloodlust > 5 or (bloodlust and dieVal == 5):
                     for pop in PopulationButtons.findFullPopulation(game, pos):
                         hittableShips.append(pop)
             return hittableShips
@@ -770,14 +791,16 @@ class Combat:
                     shipModel = AI_Ship(unitType, advanced, worldsafar)
                 else:
                     player = game.get_player_from_color(opponent)
-                    shipModel = PlayerShip(game.gamestate["players"][player], ship[1])
+                    shipModel = PlayerShip(game.gamestate["players"][player], ship[1], pos)
                 shieldVal = shipModel.shield
                 if opponent != "ai":
                     shieldVal += Combat.phase_mode(
                         game, opponent, pos, Combat.translateShipAbrToName(ship[1])).get("shield", 0)
                 if ignore_shields:
                     shieldVal = 0
-                if dieVal == 6 or dieVal + computerVal - shieldVal > 5:
+                bonus = bloodlust + (opponent != "ai" and FactionData.has(
+                    game.getPlayerObjectFromColor(opponent), "bloodlust"))
+                if dieVal == 6 or (bonus and dieVal == 5) or dieVal + computerVal - shieldVal + bonus > 5:
                     ship_type = ship[1]
                     if "-" in ship_type:
                         temp = ship_type.split("-")
@@ -871,7 +894,7 @@ class Combat:
                 has_weapon = bool(AI_Ship(ship_type, advanced, worldsafar).dice)
             else:
                 player = game.get_player_from_color(color)
-                has_weapon = bool(PlayerShip(game.gamestate["players"][player], ship_type).dice)
+                has_weapon = bool(PlayerShip(game.gamestate["players"][player], ship_type, pos).dice)
             if has_weapon:
                 return False
         return True
@@ -1175,7 +1198,7 @@ class Combat:
         for _speed, shipType, _amount in Combat.getCombatantShipsBySpeed(game, colorOrAI, player_ships, pos):
             ship = colorOrAI + "-" + shipType
             player = game.get_player_from_color(colorOrAI)
-            shipModel = PlayerShip(game.gamestate["players"][player], shipType)
+            shipModel = PlayerShip(game.gamestate["players"][player], shipType, pos)
             if "pink" not in shipModel.dice:
                 continue
             for target in game.damage_targets(pos, ship):
@@ -1225,7 +1248,7 @@ class Combat:
                 model = AI_Ship(ship_type, advanced, worldsafar)
             else:
                 player = game.get_player_from_color(owner)
-                model = PlayerShip(game.gamestate["players"][player], ship_type)
+                model = PlayerShip(game.gamestate["players"][player], ship_type, pos)
             models[target] = model
             initial_damage[target] = sorted(
                 (game.ship_damage(pos, ship) for ship in game.damage_targets(pos, target)), reverse=True)
@@ -1492,6 +1515,9 @@ class Combat:
                 await interaction.channel.send("That initiative step is no longer valid. Use the current prompt.")
                 return
         if speed != 1000:
+            if tile.get("unresolvedHits", 0) > 0:
+                await interaction.channel.send("Assign the pending hits before rolling again.")
+                return
             step = [speed, colorOrAI]
             rolled = tile.get("rolledSteps", [])
             if step in rolled:
@@ -1534,7 +1560,7 @@ class Combat:
                 name = game.getPlayerObjectFromColor(colorOrAI)["player_name"]
                 player = game.get_player_from_color(colorOrAI)
                 rollerType = ship[1]
-                shipModel = PlayerShip(game.gamestate["players"][player], rollerType)
+                shipModel = PlayerShip(game.gamestate["players"][player], rollerType, pos)
                 phase = Combat.phase_mode(game, colorOrAI, pos, Combat.translateShipAbrToName(rollerType))
                 computerVal = (shipModel.computer + phase.get("comp", 0)
                                + Combat.solitary_hunter_bonus(game, pos, colorOrAI)
@@ -2182,7 +2208,7 @@ class Combat:
             shipType = option.split("-")[1]
             shipOwner = option.split("-")[0]
             player = game.get_player_from_color(shipOwner)
-            shipModel = PlayerShip(game.gamestate["players"][player], shipType)
+            shipModel = PlayerShip(game.gamestate["players"][player], shipType, pos)
             if ableToKillSomething:
                 if dieDam + damageOnShip > shipModel.hull and shipModel.cost > oldShipVal:
                     oldShipVal = shipModel.cost
@@ -2475,7 +2501,7 @@ class Combat:
                         repaired = 0
                         player = game.get_player_from_color(playerColor)
                         for ship in Combat.getCombatantShipsBySpeed(game, playerColor, ships, pos):
-                            shipModel = PlayerShip(game.gamestate["players"][player], ship[1])
+                            shipModel = PlayerShip(game.gamestate["players"][player], ship[1], pos)
                             shipName = playerColor + "-" + ship[1]
                             if shipModel.repair > 0:
                                 for target in game.damage_targets(pos, shipName):
@@ -2488,7 +2514,7 @@ class Combat:
                     continue
                 for ship in Combat.getCombatantShipsBySpeed(game, playerColor, ships, pos):
                     player = game.get_player_from_color(playerColor)
-                    shipModel = PlayerShip(game.gamestate["players"][player], ship[1])
+                    shipModel = PlayerShip(game.gamestate["players"][player], ship[1], pos)
                     shipName = playerColor + "-" + ship[1]
                     if shipModel.repair > 0 and game.ship_damage(pos, shipName) > 0:
                         game.repair_damage(shipName, pos)
@@ -2712,7 +2738,7 @@ class Combat:
             if colorOrAI in ship and "orb" not in ship and "mon" not in ship and "sb" not in ship:
                 shiptype = ship.split("-")[1]
                 player = game.get_player_from_color(colorOrAI)
-                shipM = PlayerShip(game.gamestate["players"][player], shiptype)
+                shipM = PlayerShip(game.gamestate["players"][player], shiptype, pos)
                 if (shipM.speed + Combat.phase_mode(
                         game, colorOrAI, pos, Combat.translateShipAbrToName(shiptype)).get("speed", 0)
                         + solitary
@@ -2967,7 +2993,7 @@ class Combat:
                 game, color, game.gamestate["board"][pos].get("player_ships", []), pos):
             if speed2 != speed:
                 continue
-            ship = PlayerShip(game.gamestate["players"][player], ship_type)
+            ship = PlayerShip(game.gamestate["players"][player], ship_type, pos)
             augment = ship.spine_augment()
             if not augment:
                 continue
@@ -3005,7 +3031,7 @@ class Combat:
         player = game.getPlayerObjectFromColor(color)
         modes = dict(game.gamestate["board"].get(pos, {}).get("phaseModes", {}).get(color, {}))
         modes[ship_type] = record
-        return all(mode.get("cost", 0) <= max(0, PlayerShip(player, ship).energy)
+        return all(mode.get("cost", 0) <= max(0, PlayerShip(player, ship, pos).energy)
                    for ship, mode in modes.items())
 
     @staticmethod
@@ -3020,7 +3046,7 @@ class Combat:
                              custom_id=f"FCID{color}_phaseModuleDone_{pos}_{color}"))
         view.add_item(Button(label="Clear All & Start Combat", style=discord.ButtonStyle.red,
                              custom_id=f"FCID{color}_phaseModuleNone_{pos}_{color}"))
-        power = ", ".join(f"{ship_type.capitalize()} {max(0, PlayerShip(player, ship_type).energy)}"
+        power = ", ".join(f"{ship_type.capitalize()} {max(0, PlayerShip(player, ship_type, pos).energy)}"
                           for ship_type in types)
         content = (f"{player['player_name']}, declare Phase Module options for this combat. "
                    f"Blueprint power: {power}. "
@@ -3049,7 +3075,7 @@ class Combat:
                              custom_id=f"FCID{color}_phaseModuleReset_{pos}_{color}_{ship_type}"))
         view.add_item(Button(label="Back", style=discord.ButtonStyle.gray,
                              custom_id=f"FCID{color}_phaseModuleBack_{pos}_{color}"))
-        remaining = max(0, PlayerShip(player, ship_type).energy - mode.get("cost", 0))
+        remaining = max(0, PlayerShip(player, ship_type, pos).energy - mode.get("cost", 0))
         content = (f"{player['player_name']}, {ship_type.capitalize()}: "
                    f"{remaining} unused blueprint energy; "
                    f"Declared: {mode.get('cost', 0)} power.")
@@ -3075,6 +3101,7 @@ class Combat:
         tile = game.gamestate["board"][pos]
         pairing = Combat.sideOf(tile.get("attacker")) + Combat.sideOf(tile.get("defender"))
         colors = []
+        shift_colors = []
         for color in pairing:
             if color == "ai":
                 continue
@@ -3082,14 +3109,21 @@ class Combat:
             if (FactionData.has(player, "phase_module")
                     and Combat.phase_ship_types(game, color, pos)):
                 colors.append(color)
-        if not colors:
+            if Combat.shift_port_ships(game, color, pos):
+                shift_colors.append(color)
+        if not colors and not shift_colors:
             return False
-        tile["phaseModuleColors"] = colors
+        # the Spiral's shift ports wait on the same ready/prompted flags as the Phase Module
+        tile["phaseModuleColors"] = colors + shift_colors
+        tile["shiftPortColors"] = shift_colors
         tile["phaseModuleReady"] = {}
         tile["phaseModes"] = {}
         game.update()
         for color in colors:
             content, view = Combat.phase_module_main_view(game, color, pos)
+            await channel.send(content, view=view)
+        for color in shift_colors:
+            content, view = Combat.shift_port_view(game, color, pos)
             await channel.send(content, view=view)
         return True
 
@@ -3194,11 +3228,143 @@ class Combat:
             content=(f"{player['player_name']} has finished declaring Phase Module options. "
                      f"{Combat.phase_declaration_summary(game, color, pos)}"),
             view=None)
-        if (all(ready.get(color2) for color2 in colors)
+        await Combat.promptWhenDeclared(game, pos, interaction.channel)
+
+    @staticmethod
+    async def promptWhenDeclared(game: GamestateHelper, pos: str, channel):
+        """Start initiative once every Phase Module and shift port declaration is in."""
+        tile = game.gamestate["board"][pos]
+        if (all(tile.get("phaseModuleReady", {}).get(color) for color in tile.get("phaseModuleColors", []))
                 and not tile.get("phaseModulePrompted")):
             tile["phaseModulePrompted"] = True
             game.update()
-            await Combat.promptNextSpeed(game, pos, interaction.channel, False)
+            await Combat.promptNextSpeed(game, pos, channel, False)
+
+    SHIFT_PARTS = {1: ("ioc", "hul", "elc"), 5: ("plc", "imh", "poc")}
+
+    @staticmethod
+    def shift_port_options(player):
+        """Ion Cannon/Hull/Basic Computer, becoming Plasma Cannon/Improved Hull/Positron after the 5th technology."""
+        return Combat.SHIFT_PARTS[5 if FactionData.tech_count(player, "military") >= 5 else 1]
+
+    @staticmethod
+    def shift_port_ships(game: GamestateHelper, color: str, pos: str):
+        """The ship classes in this combat whose blueprint has a shift port."""
+        player = game.getPlayerObjectFromColor(color)
+        if color == "ai" or not FactionData.has(player, "shift_ports"):
+            return []
+        return [ship for ship in Combat.phase_ship_types(game, color, pos)
+                if "shp" in PlayerShip(player, ship, pos).ship_parts]
+
+    @staticmethod
+    def shift_port_valid(player, ship_type: str, part: str, pos: str):
+        """A shift port only takes an option the blueprint can power (its other parts' energy counts first)."""
+        with open("data/parts.json", "r") as f:
+            parts = json.load(f)
+        ship = PlayerShip(player, ship_type, pos)
+        held = PlayerShip.shift_ports(player, pos).get(ship.ship_type)
+        energy = ship.energy + (parts[held]["nrg_use"] if held else 0)
+        return parts[part]["nrg_use"] <= max(0, energy)
+
+    @staticmethod
+    def shift_port_view(game: GamestateHelper, color: str, pos: str):
+        player = game.getPlayerObjectFromColor(color)
+        with open("data/parts.json", "r") as f:
+            parts = json.load(f)
+        chosen = PlayerShip.shift_ports(player, pos)
+        view = View()
+        for ship_type in Combat.shift_port_ships(game, color, pos):
+            key = PlayerShip(player, ship_type, pos).ship_type
+            for part in Combat.shift_port_options(player):
+                on = chosen.get(key) == part
+                view.add_item(Button(label=f"{ship_type.capitalize()}: {parts[part]['name']}",
+                                     style=discord.ButtonStyle.green if on else discord.ButtonStyle.blurple,
+                                     disabled=not on and not Combat.shift_port_valid(player, ship_type, part, pos),
+                                     custom_id=f"FCID{color}_shiftPortOption_{pos}_{color}_{ship_type}_{part}"))
+        view.add_item(Button(label="Done Shifting", style=discord.ButtonStyle.red,
+                             custom_id=f"FCID{color}_shiftPortDone_{pos}_{color}"))
+        return (f"{player['player_name']}, select what each ship class's shift port becomes for this combat"
+                f" ({Combat.shift_port_summary(player, pos)}). Options need power the blueprint can spare;"
+                " a class left unselected has an empty shift port.", view)
+
+    @staticmethod
+    async def offerBombingShiftPorts(game: GamestateHelper, channel, pos: str, color: str):
+        """No battle here, so the shift ports are declared before the population roll (it waits on them)."""
+        Combat.clear_phase_module(game, pos)  # drop choices left from an earlier combat
+        tile = game.gamestate["board"][pos]
+        tile.update({"phaseModuleColors": [color], "shiftPortColors": [color],
+                     "phaseModuleReady": {}, "shiftPortBombing": True})
+        game.update()
+        content, view = Combat.shift_port_view(game, color, pos)
+        await channel.send(content, view=view)
+
+    @staticmethod
+    def shift_port_summary(player, pos):
+        with open("data/parts.json", "r") as f:
+            parts = json.load(f)
+        chosen = PlayerShip.shift_ports(player, pos)
+        return ", ".join(f"{ship.capitalize()}: {parts[part]['name']}" for ship, part in chosen.items()) or "nothing yet"
+
+    @staticmethod
+    def shift_port_pending(game: GamestateHelper, customID: str):
+        """(tile, player) while this player's shift port declaration is still open, else None."""
+        pos, color = customID.split("_")[1:3]
+        tile = game.gamestate["board"].get(pos, {})
+        if (color not in tile.get("shiftPortColors", []) or color not in tile.get("phaseModuleColors", [])
+                or tile.get("phaseModuleReady", {}).get(color)):
+            return None
+        return tile, game.getPlayerObjectFromColor(color)
+
+    @staticmethod
+    async def shiftPortOption(game: GamestateHelper, customID: str, interaction: discord.Interaction):
+        _tag, pos, color, ship_type, part = customID.split("_")
+        pending = Combat.shift_port_pending(game, customID)
+        if (not pending or ship_type not in Combat.shift_port_ships(game, color, pos)
+                or part not in Combat.shift_port_options(pending[1])):
+            await interaction.followup.send("That shift port choice is no longer current.", ephemeral=True)
+            return
+        player = pending[1]
+        ports = player.setdefault("shiftPorts", {})
+        if ports and not all(isinstance(v, dict) for v in ports.values()):
+            ports.clear()  # old flat save: that choice belonged to a finished combat
+        ports = ports.setdefault(pos, {})
+        key = PlayerShip(player, ship_type, pos).ship_type
+        if ports.get(key) == part:
+            ports.pop(key)
+            announcement = f"{player['player_name']} clears the shift port on their {ship_type.capitalize()}."
+        elif not Combat.shift_port_valid(player, ship_type, part, pos):
+            await interaction.followup.send("The blueprint cannot power that option.", ephemeral=True)
+            return
+        else:
+            ports[key] = part
+            with open("data/parts.json", "r") as f:
+                part_name = json.load(f)[part]["name"]
+            announcement = (f"{player['player_name']} shifts the port on their {ship_type.capitalize()}"
+                            f" into {part_name}.")
+        game.update()
+        content, view = Combat.shift_port_view(game, color, pos)
+        await interaction.message.edit(content=content, view=view)
+        await interaction.channel.send(announcement)
+
+    @staticmethod
+    async def shiftPortDone(game: GamestateHelper, customID: str, interaction: discord.Interaction):
+        pos, color = customID.split("_")[1:3]
+        pending = Combat.shift_port_pending(game, customID)
+        if not pending:
+            await interaction.followup.send("You have already finished shifting.", ephemeral=True)
+            return
+        tile, player = pending
+        tile["phaseModuleReady"][color] = True
+        game.update()
+        await interaction.message.edit(
+            content=(f"{player['player_name']} has finished shifting. Shift ports: "
+                     f"{Combat.shift_port_summary(player, pos)}. Unselected ports are empty."), view=None)
+        if tile.pop("shiftPortBombing", None):
+            tile.pop("phaseModuleColors", None)
+            game.update()
+            await interaction.channel.send(f"{player['player_name']}, you may now roll to destroy population.")
+            return
+        await Combat.promptWhenDeclared(game, pos, interaction.channel)
 
     @staticmethod
     def discoveryTileClaimable(game: GamestateHelper, pos: str):
@@ -3389,7 +3555,8 @@ class Combat:
         game.gamestate["board"][pos].pop("lyraRerollToken", None)
         game.gamestate["board"][pos].pop("firstShotPhase", None)
         game.gamestate["board"][pos].pop("firstShotSide", None)
-        Combat.clear_phase_module(game, pos)
+        game.gamestate["board"][pos].pop("unresolvedHits", None)
+        Combat.clear_phase_module(game, pos, keep_shift_ports=True)
 
 
     @staticmethod
@@ -3482,7 +3649,7 @@ class Combat:
             shipModel = AI_Ship(shipType, advanced, worldsafar)
         else:
             player = game.get_player_from_color(shipOwner)
-            shipModel = PlayerShip(game.gamestate["players"][player], shipType)
+            shipModel = PlayerShip(game.gamestate["players"][player], shipType, pos)
         ship_class = shipModel.ship_type if shipOwner != "ai" else shipType.replace("adv", "")
         damage_value = int(dieDam) if carapace_bypass else Carapace.incoming_damage(
             game, pos, shipOwner, ship_class, colorOrAI, int(dieDam))

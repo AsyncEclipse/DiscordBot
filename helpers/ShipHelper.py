@@ -70,7 +70,7 @@ class Ship:
 
 
 class PlayerShip(Ship):
-    def __init__(self, player, ship_type):
+    def __init__(self, player, ship_type, pos=None):
         super().__init__()
         self.player = player
         self.color = player["color"]
@@ -96,9 +96,18 @@ class PlayerShip(Ship):
         self.ship_parts = player[f"{self.ship_type}_parts"]
         spine = PlayerHelper.get_spine_cannon_slots(player, self.ship_type)
         # the augment slot's weapon only feeds its own cannon slot, never a die of its own
-        self.build_ship_stats(self.ship_parts, [spine[1]] if len(spine) > 1 else [])
+        # a shift port is the part chosen at combat start, nothing before then (Combat.offerPhaseModule)
+        shifted = PlayerShip.shift_ports(player, pos).get(self.ship_type, "empty")
+        self.build_ship_stats([shifted if part == "shp" else part for part in self.ship_parts],
+                              [spine[1]] if len(spine) > 1 else [])
         base_cost = 5 if "orb" in self.ship_type else None
         self.cost = PlayerHelper.get_ship_cost(player, self.ship_type, base_cost)
+
+    @staticmethod
+    def shift_ports(player, pos):
+        """This sector's shift port choices ({class: part}); a flat old-save dict is read as is."""
+        ports = player.get("shiftPorts", {})
+        return ports.get(pos, {}) if ports and all(isinstance(v, dict) for v in ports.values()) else ports
 
     def spine_augment(self):
         """(cannon slot, augment slot, augment die colour) or None."""
@@ -120,7 +129,8 @@ class PlayerShip(Ship):
         if any(index >= len(self.ship_parts) or not PlayerHelper.is_spine_gun(self.ship_parts[index])
                for index in spine):
             return False
-        return not any([self.range <= 0 and self.ship_type not in ["starbase", "orb"],
+        return not any([self.range <= 0 and self.ship_type not in ["starbase", "orb"]
+                        and "shp" not in self.ship_parts,  # a shift port may become the cannon
                         self.energy < 0,
                         self.range > 0 and self.ship_type in ["starbase", "orb"]
                         and not (self.ship_type == "starbase" and FactionData.has(self.player, "harvester"))])
