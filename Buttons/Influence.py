@@ -377,7 +377,7 @@ class InfluenceButtons:
                     if p1[f"{planetT}_pop_cubes"] < 13:
                         view.add_item(Button(label=planetT.capitalize(), style=discord.ButtonStyle.blurple,
                                              custom_id=f"FCID{p1['color']}_addCubeToTrack_{planetT}"))
-                await interaction.channel.send("A neutral cube was removed, "
+                await interaction.channel.send("A neutral cube, or a cube whose track is full, was removed, "
                                                "please tell the bot what track you want it to go on.", view=view)
             if orbitalCubes > 0:
                 view = View()
