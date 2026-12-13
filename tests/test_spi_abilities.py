@@ -15,8 +15,8 @@ from helpers.DrawHelper import DrawHelper
 from helpers.GamestateHelper import GamestateHelper
 from helpers.ShipHelper import PlayerShip
 from setup.GameInit import GameInit
-from tests.fakes import (FakeChannel, FakeInteraction, FakeMessage, board_tile, buttons, player_helper,
-                         player_stats, reload)
+from tests.fakes import (FakeChannel, FakeInteraction, FakeMessage, board_tile, buttons, offered_ids,
+                         player_helper, player_stats, reload)
 
 with open("data/techs.json") as f:
     TECHS = json.load(f)
@@ -109,6 +109,15 @@ def test_selected_spiral_takes_a_cheapest_tech_for_free(games_dir, run, press):
     press(channel, 1, f"FCID{color}_cheapestTech_{offered[-1].split('_')[-1]}")
     player = reload(game).gamestate["players"]["1"]
     assert sum(len(player[f"{t}_tech"]) for t in ("military", "grid", "nano")) == 1
+
+
+def test_the_offer_keeps_one_button_when_the_deal_repeats_a_tile(make_game, run):
+    # the deck holds several copies of each tile, so two of the cheapest can be on offer
+    game = make_game({"players": {"1": spiral()}, "board": {},
+                      "available_techs": ["neb", "neb", "gas"]})
+    inter = FakeInteraction()
+    assert run(ResearchButtons.offerCheapestTech(game, game.getPlayerObjectFromColor("blue"), inter))
+    assert offered_ids(inter) == ["FCIDblue_cheapestTech_neb", "FCIDblue_cheapestTech_gas"]
 
 
 def test_cheapest_tech_refuses_a_dearer_tile(make_game, run):
