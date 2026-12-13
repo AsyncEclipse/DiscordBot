@@ -922,7 +922,9 @@ class GamestateHelper:
                         else:
                             neutralPop += 1  # its track is full, so the owner picks another track
                     else:
-                        if "neutral" not in i and "disc" not in i:
+                        player = self.gamestate["players"][playerID]
+                        if ("neutral" not in i and "disc" not in i
+                                and min(player["money_pop_cubes"], player["science_pop_cubes"]) < 13):
                             orbitalPop += 1
                         else:
                             neutralPop += 1

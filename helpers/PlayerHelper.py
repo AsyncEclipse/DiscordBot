@@ -326,7 +326,8 @@ class PlayerHelper:
                     else:
                         neutralCubes += 1  # its track is full, so the owner picks another track
                 else:
-                    if "neutral" not in cube and "disc" not in cube:
+                    if ("neutral" not in cube and "disc" not in cube
+                            and min(self.stats["money_pop_cubes"], self.stats["science_pop_cubes"]) < 13):
                         orbitalCubes += 1
                     else:
                         neutralCubes += 1

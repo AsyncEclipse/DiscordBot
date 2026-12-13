@@ -38,3 +38,12 @@ def test_a_graveyard_cube_whose_track_is_full_goes_to_a_track_of_the_owners_choi
     assert (neutrals, orbitals) == (1, 0)
     assert stats["science_pop_cubes"] == 13
     assert stats["money_pop_cubes"] == money + 1
+
+
+def test_an_orbital_cube_goes_to_any_track_when_money_and_science_are_full(start_game):
+    game, _ = start_game()
+    stats = game.get_player(1)
+    stats["money_pop_cubes"] = stats["science_pop_cubes"] = 13
+    stats["graveYard"] = ["orbital_pop"]
+
+    assert PlayerHelper(game.get_player_from_color("blue"), stats).upkeep() == (1, 0)
