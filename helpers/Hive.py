@@ -75,12 +75,14 @@ def harvested_sectors(game, color):
 
 
 def harvest_sectors(game, player):
-    """Sectors the Queen is in, the Hive controls, nobody has harvested, and no battle is waiting in."""
+    """Unharvested sectors the Hive controls and the Queen occupies at the end of the Combat Phase."""
     from helpers.CombatHelper import Combat
-    contested = {pos for _, pos in Combat.findTilesInConflict(game)}
+    if (not game.is_everyone_passed() or Combat.findTilesInConflict(game)
+            or Combat.findTilesInContention(game)):
+        return []
     return [pos for pos, tile in game.gamestate["board"].items()
             if f"{player['color']}-sb" in tile.get("player_ships", []) and tile.get("owner") == player["color"]
-            and not tile.get("harvested") and pos not in contested]
+            and not tile.get("harvested")]
 
 
 def harvest_ships(player):

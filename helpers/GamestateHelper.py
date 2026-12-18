@@ -241,6 +241,9 @@ class GamestateHelper:
             gamestate = json.load(f)
         for player in gamestate.get("players", {}).values():
             PlayerHelper.sync_blueprint_slots(player)
+            if (Hive.has_queen(player) and any(
+                    entry.split("_")[1] == f"{player['color']}-sb" for entry in player.get("blackHoleReturn", []))):
+                player["ship_stock"][3] = 0
             if not FactionData.of(player).get("minor_species_build_discounts", True):
                 # Remove Minor Species discounts applied by older bot versions.
                 for key, value in FactionData.BY_NAME[player["name"]].items():

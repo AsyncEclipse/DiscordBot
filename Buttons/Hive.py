@@ -74,7 +74,8 @@ class HiveButtons:
         await HiveButtons.offerLocks(game, interaction.channel)
         sectors = Hive.harvest_sectors(game, player)
         if not sectors:
-            await interaction.followup.send("Your Queen is in no sector you control that can still be Harvested.",
+            await interaction.followup.send("Harvest requires everyone to have passed and all combat to be resolved,"
+                                            " with your Queen in an unharvested sector you control.",
                                             ephemeral=True)
             return
         view = View()

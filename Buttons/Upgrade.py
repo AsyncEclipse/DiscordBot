@@ -13,8 +13,9 @@ from helpers.ShipHelper import PlayerShip
 
 
 def one_per_class(player):
-    """Horde Battle Focus and Dread Armada Orders: each Upgrade activation uses a different ship class."""
-    return FactionData.has(player, "battle_focus") or FactionData.has(player, "armada_orders")
+    """Battle Focus lasts the whole action; Armada Orders restricts only the first three upgrades."""
+    return (FactionData.has(player, "battle_focus")
+            or (FactionData.has(player, "armada_orders") and len(player.get("battleFocusUsed", [])) < 3))
 
 
 def one_per_class_label(player):
@@ -114,7 +115,7 @@ class UpgradeButtons:
             actions = "1"
         if action != "dum":
             actions = action
-        if button and one_per_class(player):
+        if button and (one_per_class(player) or FactionData.has(player, "armada_orders")):
             player["battleFocusUsed"] = []
             game.update_player(PlayerHelper(game.get_player_from_color(player["color"]), player))
         used = set(player.get("battleFocusUsed", []))

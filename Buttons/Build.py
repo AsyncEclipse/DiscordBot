@@ -38,8 +38,10 @@ class BuildButtons:
         """Armada Orders: ship classes used by the first 3 build activations of this action."""
         if not FactionData.has(player, "armada_orders"):
             return []
-        built = [s.split("-")[1] for s in build if s]
-        return (list(player.get("armadaBuiltClasses", [])) + [c for c in built if c in SHIP_CLASSES])[:3]
+        used = list(player.get("armadaBuiltClasses", []))
+        remaining = max(0, 3 - player.get("buildsThisAction", len(used)))
+        built = [s.split("-")[1] for s in build if s][:remaining]
+        return used + [c for c in built if c in SHIP_CLASSES]
 
     @staticmethod
     def hiveBlocks(game, player, loc, ships, pending=()):
@@ -150,7 +152,9 @@ class BuildButtons:
                                                    " the sector (Larval Hive), and the extra Gnats build is an"
                                                    " Interceptor.")
             return
-        if short in BuildButtons.armadaClasses(player, build):
+        classes = BuildButtons.armadaClasses(player, build)
+        built = player.get("buildsThisAction", len(player.get("armadaBuiltClasses", []))) + len(build)
+        if built < 3 and short in classes:
             await interaction.message.edit(content="Armada Orders: each of the first 3 builds must be a "
                                                    "different ship class. Reset the build and pick another.")
             return
@@ -217,10 +221,12 @@ class BuildButtons:
                 ships.remove("Orbital")
             if "mon" in shipInTile and "Monolith" in ships:
                 ships.remove("Monolith")
-        used = BuildButtons.armadaClasses(player, build.replace("none", "").split(";"))
-        if len(used) >= 3:
+        queued = [ship for ship in build.split(";") if ship not in ("", "none")]
+        used = BuildButtons.armadaClasses(player, queued)
+        built = player.get("buildsThisAction", len(player.get("armadaBuiltClasses", [])))
+        if built + len(queued) >= 3:
             used = []
-        if len([b for b in build.split(";") if b not in ("", "none")]) >= BuildButtons.buildLimit(player, suffix):
+        if len(queued) >= BuildButtons.buildLimit(player, suffix):
             ships.clear()  # build limit reached: only the finish button is left
         # same trades the spend step offers: science and money convert to materials
         budget = PlayerHelper.build_budget(player)
@@ -396,7 +402,7 @@ class BuildButtons:
         if Hive.has_queen(player) and queen in build:
             converted = player_helper.stats.pop("hiveConvert", None)
             old = f"{player['color']}-{converted['ship']}" if converted else None
-            if (len(build) != 1 or not converted or converted["loc"] != loc
+            if (player["ship_stock"][3] < 1 or len(build) != 1 or not converted or converted["loc"] != loc
                     or old not in game.gamestate["board"][loc]["player_ships"]):
                 await interaction.followup.send("The ship to convert is no longer there. Reset the build.",
                                                 ephemeral=True)

@@ -274,23 +274,32 @@ def test_interceptors_of_other_factions_still_count_one_each(make_game):
     assert ExploreButtons.doesPlayerHaveUnpinnedShips(game.get_player(1), ships + ["blue-int"], game, "101")
 
 
-def _planet_prompts(make_game, no_random, run, attacker):
+def _planet_prompts(make_game, no_random, run, attacker, rolls=(6, 6), count=1):
     game = make_game({
         "advanced_ai": 0, "wa_ai": 0, "player_count": 2,
         "players": {"1": attacker, "2": player_stats("hyd", color="red")},
-        "board": {"101": {"owner": "red", "sector": 101, "disctile": 0, "player_ships": ["blue-int"],
+        "board": {"101": {"owner": "red", "sector": 101, "disctile": 0, "player_ships": ["blue-int"] * count,
                           "money_pop": [1], "science_pop": [1], "material_pop": [1]}}}, game_id="aeb1")
-    no_random([6] * 4)
+    no_random(rolls)
     channel = FakeChannel("aeb1-actions")
     run(Combat.rollDice(game, "rollDice_101_blue_1000_deleteMsg", FakeInteraction(channel)))
     return [content for content, _ in channel.sent if "choose what population to hit" in str(content)]
 
 
-def test_each_interceptor_destroys_at_most_one_planet(make_game, no_random, run):
-    # two ion cannons roll two sixes: a Swarm Interceptor may destroy only one planet, another faction two
-    assert len(_planet_prompts(make_game, no_random, run, _swarm(interceptor_parts=["ioc", "ioc", "nud"]))) == 1
-    hydran = player_stats("hyd", color="blue", interceptor_parts=["ioc", "ioc", "nud", "elc"])
-    assert len(_planet_prompts(make_game, no_random, run, hydran)) == 2
+@pytest.mark.parametrize("faction,rolls,count,expected", [
+    ("swa", [6, 6], 1, 1),
+    ("swa", [1, 6], 1, 1),
+    ("swa", [6, 1], 1, 1),
+    ("swa", [1, 1], 1, 0),
+    ("swa", [6, 6, 1, 1], 2, 1),
+    ("swa", [1, 6, 1, 6], 2, 2),
+    ("hyd", [6, 6], 1, 2),
+    ("hyd", [1, 6], 1, 1),
+])
+def test_each_swarm_interceptor_destroys_one_planet_only_after_a_hit(
+        make_game, no_random, run, faction, rolls, count, expected):
+    attacker = player_stats(faction, color="blue", interceptor_parts=["iot", "nud"])
+    assert len(_planet_prompts(make_game, no_random, run, attacker, rolls, count)) == expected
 
 
 def test_an_interceptor_can_be_sacrificed_to_reduce_a_hit_by_one(make_game, run):

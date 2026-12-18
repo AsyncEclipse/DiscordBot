@@ -596,6 +596,9 @@ class MoveButtons:
                 await HiveButtons.offerLocks(game, interaction.channel)
             else:
                 game.remove_units([moved], destination)
+                if Hive.has_queen(player) and shipName == f"{player_color}-sb":
+                    player["ship_stock"][3] = 0  # the living Queen stays reserved while off the board
+                    game.update_player(player_helper)
             await interaction.channel.send(msg)
 
             if random_number == 1 or random_number == 6:

@@ -1615,6 +1615,7 @@ class Combat:
                 dieNums = []
                 msg2 = "\n"
                 shipRiftBackfire = 0
+                bombed_interceptors = set()
                 shielded = Carapace.engaged(game, pos, colorOrAI, shipModel.ship_type)
                 for x in range(ship[2]):
                     for die_index, die in enumerate(dice):
@@ -1661,18 +1662,7 @@ class Combat:
                         die_total = sum(hits)
                         # A Rift miss can still backfire or be rerolled by Lyra.
                         for hit in hits or ([0] if die == "pink" else []):
-                            dieNums.append([random_number, hit, die, source, roll_id, die_total])
-                if (speed == 1000 and shipModel.ship_type == "interceptor"
-                        and sum(1 for die in dieNums if die[1] > 0) > ship[2]
-                        and FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "gnats")):
-                    # Gnats: each Interceptor destroys at most one planet; misses (and Rift misses) don't count.
-                    # killPop enforces the same cap for rerolls.
-                    kept = 0
-                    for die in dieNums[:]:
-                        kept += die[1] > 0
-                        if die[1] > 0 and kept > ship[2]:
-                            dieNums.remove(die)
-                    msg += "Gnats: each Interceptor can destroy only one planet, so the extra hits are lost.\n"
+                            dieNums.append([random_number, hit, die, source, roll_id, die_total, x])
                 if computerVal > 0:
                     msg += Combat.computer_message(game, pos, colorOrAI, speed, computerVal, shipModel)
                 if (FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "built_for_war")
@@ -1823,6 +1813,12 @@ class Combat:
                                                                                     ignoreShields)
                         if len(hittableShips) > 0:
                             if speed == 1000:
+                                if (shipModel.ship_type == "interceptor"
+                                        and FactionData.has(shipModel.player, "gnats")):
+                                    # Count successful hits per ship, after resolving any Rift backfire.
+                                    if die[6] in bombed_interceptors:
+                                        continue
+                                    bombed_interceptors.add(die[6])
                                 msg = (f"{interaction.user.name}, choose what population to hit"
                                        f" with the die that rolled a {dieNum}.")
                                 view = Combat.getPopulationTargetView(game, colorOrAI, pos, hittableShips)

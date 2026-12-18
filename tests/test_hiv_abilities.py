@@ -3,17 +3,28 @@ import json
 
 import pytest
 
+from Buttons.BlackHole import BlackHoleButtons
+from Buttons.Build import BuildButtons
+from Buttons.Hive import HiveButtons
 from Buttons.Move import MoveButtons
 from helpers.PlayerHelper import PlayerHelper
 
 from helpers import Hive
 from helpers.CombatHelper import Combat
 from listeners.ButtonListener import ButtonListener
-from tests.fakes import FakeChannel, FakeInteraction, buttons, reload
+from tests.fakes import FakeChannel, FakeInteraction, buttons, player_helper, reload
 
 
 def hive_game(start_game):
     game, channel = start_game(factions=["hiv", "eri"])
+    return game, channel
+
+
+def harvest_game(start_game):
+    game, channel = hive_game(start_game)
+    for player in game.gamestate["players"].values():
+        player["passed"] = True
+    game.update()
     return game, channel
 
 
@@ -70,7 +81,7 @@ def test_lock_a_slot_through_the_button(start_game, run, press):
 
 
 def test_harvest_scores_unlocks_and_places_any_cube(start_game, press):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.gamestate["board"]["201"]["owner"] = "blue"
     game.update()
     press(channel, 1, "FCIDblue_hiveHarvestSector_201")
@@ -95,7 +106,7 @@ def test_harvest_scores_unlocks_and_places_any_cube(start_game, press):
 
 
 def test_restart_harvest_undoes_the_sector_cubes_unlock_and_score(start_game, press):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.gamestate["board"]["201"]["owner"] = "blue"
     game.update()
     before_player = copy.deepcopy(reload(game).get_player(1))
@@ -121,7 +132,7 @@ def test_restart_harvest_undoes_the_sector_cubes_unlock_and_score(start_game, pr
 
 
 def test_unlock_menu_can_go_back_or_restart(start_game, press):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.gamestate["board"]["201"]["owner"] = "blue"
     game.update()
     press(channel, 1, "FCIDblue_hiveHarvestSector_201")
@@ -137,7 +148,7 @@ def test_unlock_menu_can_go_back_or_restart(start_game, press):
 
 
 def test_answering_the_unlock_menu_immediately_is_not_a_duplicate_prompt(start_game, press, run):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.gamestate["board"]["201"]["owner"] = "blue"
     game.update()
     press(channel, 1, "FCIDblue_hiveHarvestSector_201")
@@ -152,7 +163,7 @@ def test_answering_the_unlock_menu_immediately_is_not_a_duplicate_prompt(start_g
 
 
 def test_queen_upgrade_menus_offer_a_harvest_restart(start_game, press):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.gamestate["board"]["201"]["owner"] = "blue"
     game.update()
     press(channel, 1, "FCIDblue_hiveHarvestSector_201")
@@ -172,7 +183,7 @@ def test_queen_upgrade_menus_offer_a_harvest_restart(start_game, press):
 
 
 def test_a_second_harvest_cannot_start_while_one_is_open(start_game, press):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.gamestate["board"]["201"]["owner"] = "blue"
     game.gamestate["players"]["1"]["owned_tiles"] = ["201"]
     game.update()
@@ -209,6 +220,88 @@ def test_converting_a_ship_into_the_queen(start_game, press):
     assert "blue-sb" in ships and "blue-cru" not in ships
     assert state.get_player(1)["materials"] == 14
     assert state.get_player(1)["buildsThisAction"] >= 2  # the conversion takes the full Build action
+
+
+@pytest.mark.parametrize("roll", [2, 4, 6])
+@pytest.mark.parametrize("faction,ship,stock_index", [("hiv", "sb", 3), ("hyd", "cru", 1)])
+def test_black_hole_reserves_the_queen_until_she_returns(start_game, press, no_random, run,
+                                                      roll, faction, ship, stock_index):
+    game, channel = start_game(factions=[faction, "eri"])
+    game.add_tile("101", 0, "396")
+    player = game.get_player(1)
+    if faction == "hiv":
+        player["starbase_parts"][3] = "hul"
+    game.add_units(["blue-cru"], "201")
+    stock = player["ship_stock"][stock_index]
+    no_random([roll])
+    run(MoveButtons.moveTo(game, player, FakeInteraction(channel), f"moveTo_201_{ship}_101_1_q0_all",
+                           player_helper(game, "blue")))
+    state = reload(game)
+    assert state.get_player(1)["ship_stock"][stock_index] == stock + (faction != "hiv")
+    if faction == "hiv":
+        press(channel, 1, "FCIDblue_buildIn_201")
+        assert "Queen (convert)" not in buttons(channel).values()
+        inter = FakeInteraction(channel)
+        run(BuildButtons.hiveConvertShip(state, state.get_player(1), inter,
+                                         "hiveConvertShip_none_0_201_cru", player_helper(state, "blue")))
+        assert "cannot become the Queen" in inter.followup.sent[-1][0]
+        state.get_player(1)["hiveConvert"] = {"loc": "201", "ship": "cru"}
+        run(BuildButtons.finishSpendForBuild(state, state.get_player(1), FakeInteraction(channel),
+                                             "finishSpendForBuild_blue-sb_201_0_3_2",
+                                             player_helper(state, "blue")))
+        assert "blue-cru" in reload(game).gamestate["board"]["201"]["player_ships"]
+    if roll != 6:
+        player = state.get_player(1)
+        state.gamestate["roundNum"] = 2 if roll == 2 else 3
+        state.update()
+        run(BlackHoleButtons.blackHoleReturnStart(state, player,
+                                                  f"blackHoleReturnStart_bh1_blue-{ship}_"
+                                                  f"{state.gamestate['roundNum']}_1",
+                                                  player_helper(state, "blue"), FakeInteraction(channel)))
+        assert not reload(game).get_player(1)["blackHoleReturn"]
+        assert reload(game).get_player(1)["ship_stock"][stock_index] == stock + (faction != "hiv")
+    state = reload(game)
+    run(BlackHoleButtons.blackHoleFinish(state, state.get_player(1),
+                                         f"blackHoleFinish_blue-{ship}_101_{1 if roll == 6 else 'no'}",
+                                         player_helper(state, "blue"), FakeInteraction(channel)))
+    state = reload(game)
+    assert state.get_player(1)["ship_stock"][stock_index] == stock
+    assert sum(tile.get("player_ships", []).count(f"blue-{ship}")
+               for tile in state.gamestate["board"].values()) == 1
+    assert state.ship_damage("101", f"blue-{ship}") == (1 if roll == 6 else 0)
+
+
+def test_loading_a_queen_waiting_in_a_black_hole_reserves_her_stock(start_game):
+    game, _ = hive_game(start_game)
+    game.remove_units(["blue-sb"], "201")
+    player = game.get_player(1)
+    assert player["ship_stock"][3] == 1
+    player["blackHoleReturn"] = ["bh1_blue-sb_2"]
+    game.update()
+    assert reload(game).get_player(1)["ship_stock"][3] == 0
+
+
+@pytest.mark.parametrize("phase", ["actions", "battle", "bombing"])
+def test_stale_harvest_menus_cannot_start_before_combat_ends(start_game, press, run, phase):
+    game, channel = harvest_game(start_game)
+    run(HiveButtons.startHarvest(game, game.get_player(1), FakeInteraction(channel)))
+    message = channel.message_with("FCIDblue_hiveHarvestSector_201")
+    assert message is not None
+    if phase == "actions":
+        game.get_player(2)["passed"] = False
+    else:
+        game.add_tile("101", 0, "102", "red")
+        game.add_units(["blue-cru"], "101")
+        if phase == "battle":
+            game.add_units(["red-cru"], "101")
+    game.update()
+    press(channel, 1, "FCIDblue_hiveHarvestSector_201", message)
+    state = reload(game)
+    assert not state.get_player(1).get("hiveHarvest")
+    assert not state.get_player(1).get("hiveUpgradeAvailable")
+    assert not state.gamestate["board"]["201"].get("harvested")
+    interaction = press(channel, 1, "hiveHarvest")
+    assert "all combat to be resolved" in interaction.followup.sent[-1][0]
 
 
 def test_symbiotes_teleport_a_smaller_ship_for_free(start_game, press):
@@ -284,7 +377,7 @@ def test_done_harvesting_is_refused_while_an_unlock_is_pending(start_game, run):
 
 def test_unlock_menu_offers_a_slot_locked_after_a_queen_death(start_game, run, press):
     from Buttons.Hive import HiveButtons
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.destroy_ship("blue-sb", "201", "ai")
     game.update()
     run(HiveButtons.offerLocks(reload(game), channel))
@@ -360,7 +453,7 @@ def test_a_starbase_leaves_the_rest_of_a_standard_build_action(start_game, press
 
 
 def test_a_harvested_sector_is_neither_offered_nor_harvested_again(start_game, press):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.gamestate["board"]["201"]["owner"] = "blue"
     game.update()
     press(channel, 1, "FCIDblue_hiveHarvestSector_201")
@@ -373,7 +466,7 @@ def test_a_harvested_sector_is_neither_offered_nor_harvested_again(start_game, p
 
 def test_restart_harvest_keeps_a_ship_that_left_the_sector(start_game, press):
     """A Harvest restarted after the Queen moved must not put her back in the old sector."""
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.gamestate["board"]["201"]["owner"] = "blue"
     game.add_tile("301", 0, "102")
     game.update()
@@ -392,12 +485,10 @@ def test_restart_harvest_keeps_a_ship_that_left_the_sector(start_game, press):
 
 def test_upkeep_waits_for_an_open_harvest(start_game, press):
     """The Harvest happens at the end of the round, so upkeep cannot start before it is finished."""
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     game.gamestate["board"]["201"]["owner"] = "blue"
     game.update()
     press(channel, 1, "FCIDblue_hiveHarvestSector_201")
-    press(channel, 1, "FCIDblue_passForRound")
-    press(channel, 2, "FCIDred_passForRound")
 
     press(channel, 1, "runUpkeep")
     assert reload(game).gamestate["roundNum"] == 1
@@ -411,7 +502,7 @@ def test_upkeep_waits_for_an_open_harvest(start_game, press):
 
 
 def test_restart_harvest_preserves_combat_losses_reputation_and_other_cube_changes(start_game, press):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     player = game.get_player(1)
     player["harvestScore"] = 2
     before_science = player["science_pop_cubes"]
@@ -447,7 +538,7 @@ def test_restart_harvest_preserves_combat_losses_reputation_and_other_cube_chang
 
 
 def test_restart_harvest_returns_only_discovery_parts_used_by_queen_upgrade(start_game, press):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     player = game.get_player(1)
     player["ancient_parts"] = ["mus", "hyg"]
     before_parts = list(player["starbase_parts"])
@@ -569,7 +660,7 @@ def test_upkeep_waits_for_the_queen_lock_then_proceeds(start_game, press):
 
 
 def test_restart_harvest_undoes_the_track_choice_for_a_replaced_neutral_cube(start_game, press):
-    game, channel = hive_game(start_game)
+    game, channel = harvest_game(start_game)
     tile = game.gamestate["board"]["201"]
     tile["neutral_pop"] = [1]
     before_player = copy.deepcopy(game.get_player(1))
