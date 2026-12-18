@@ -5,7 +5,7 @@ from Buttons.DiscoveryTile import DiscoveryTileButtons
 from Buttons.Explore import ExploreButtons
 from Buttons.Population import PopulationButtons
 from Buttons.Turn import TurnButtons
-from helpers import FactionData
+from helpers import FactionData, Hive
 from helpers.DrawHelper import DrawHelper
 from helpers.GamestateHelper import GamestateHelper
 from helpers.PlayerHelper import PlayerHelper
@@ -355,6 +355,19 @@ class InfluenceButtons:
             return
         p1 = game.getPlayerObjectFromColor(owner)
         graveYard = buttonID.split("_")[2] == "graveYard"
+        cap = None
+        if graveYard and player is not None:
+            from helpers.CombatHelper import Combat  # imported here: CombatHelper imports this module
+            cap = Combat.gnats_cube_cap(game, tileLoc, player["color"])
+        if cap is not None and len(PopulationButtons.findFullPopulation(game, tileLoc)) > cap:
+            # Gnats: each Interceptor destroys one planet, so only some cubes die and the sector stays held.
+            for pop in PopulationButtons.findFullPopulation(game, tileLoc)[:cap]:
+                game.remove_pop([f"{pop}_pop"], tileLoc, game.get_player_from_color(p1["color"]), True)
+            await interaction.channel.send(f"Gnats: each Interceptor destroys only one planet, so {cap} population"
+                                           f" cube{'s' if cap != 1 else ''} died and {p1['player_name']} keeps {tileLoc}.")
+            if delete:
+                await interaction.message.delete()
+            return
         soulCaptured = (graveYard and player is not None
                         and PlayerHelper.capture_wraith_soul(player, game.gamestate["board"][tileLoc], last_cube=False))
         game.remove_control(p1["color"], tileLoc)
@@ -453,13 +466,21 @@ class InfluenceButtons:
     @staticmethod
     async def addCubeToTrack(game: GamestateHelper, p1, interaction: discord.Interaction, buttonID: str):
         pop = buttonID.split("_")[1]
+        harvest_return = buttonID.endswith("_hive")
+        if harvest_return and not p1.get("hiveHarvest"):
+            await interaction.followup.send("That Harvest is already finished.", ephemeral=True)
+            return
         cubes = p1[f"{pop}_pop_cubes"]
         player = game.getPlayerObjectFromColor(p1["color"])
         oldIncome = player["population_track"][player[f"{pop}_pop_cubes"] - 1]
         if cubes > 12:
             await interaction.channel.send(f"The {pop} track is full. Cannot add more cubes to this track.")
             return
+        before = Hive.harvest_player_state(p1) if harvest_return else None
         game.remove_pop([f"{pop}_pop"], "dummy", game.get_player_from_color(p1["color"]), False)
+        if before is not None:
+            Hive.record_harvest_changes(p1, before)
+            game.update()
         income = player["population_track"][player[f"{pop}_pop_cubes"] - 1]
         await interaction.channel.send(f"{p1['player_name']} added 1 {pop.replace('adv', '')}"
                                        f" population back to its track. "

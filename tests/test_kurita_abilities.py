@@ -338,6 +338,13 @@ def test_retreating_any_ship_draws_no_battle_rep(make_game, run, faction, penalt
     assert game.getReputationTilesToDraw(POS, "blue") == expected
 
 
+def test_removing_a_retreat_entry_matches_the_saved_list(make_game):
+    game = _retreat_game(make_game, "hyd")
+    game.setRetreatingUnits([1, "pink"], POS)
+    game.removeCertainRetreatingUnits((1, "pink"), POS)
+    assert game.getRetreatingUnits(POS) == []
+
+
 # --- Data-only printed stats --------------------------------------------------
 
 def test_traitor_card_is_minus_four_for_kurita():

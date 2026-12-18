@@ -30,6 +30,12 @@ class ExploreButtons:
         opponentShips = 0
         if len(playerShips) == 0:
             return False
+        # Gnats: 2 Swarm Interceptors count as one ship for pinning, whoever is counting
+        playerShips = list(playerShips)
+        for color in {ship.split("-")[0] for ship in playerShips if ship.endswith("-int")}:
+            if FactionData.has(game.getPlayerObjectFromColor(color), "gnats"):
+                for _ in range(playerShips.count(f"{color}-int") // 2):
+                    playerShips.remove(f"{color}-int")
         for ship in playerShips:
             if "mon" not in ship:
                 if player["color"] in ship and "orb" not in ship:

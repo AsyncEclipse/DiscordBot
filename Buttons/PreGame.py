@@ -36,7 +36,7 @@ class PreGameButtons:
     @staticmethod
     def tasksForPlayer(player):
         tasks = []
-        if FactionData.has(player, "orbital_pop_ships"):
+        if FactionData.has(player, "orbital_pop_ships") or FactionData.has(player, "larval_hive"):
             tasks.append("orbital_pop")
         if FactionData.has(player, "midas_neutral_pop"):
             tasks.append("neutral_pop")
@@ -165,7 +165,7 @@ class PreGameButtons:
         """The Exiles put a population cube on the Orbital in their starting sector before the game starts."""
         if game.gamestate["board"][tile].get("orbital_pop", [0])[0]:
             return False
-        options = [pop for pop in ["money", "science"]
+        options = [pop for pop in FactionData.orbital_cube_types(player)
                    if player["colony_ships"] > 0 and player[f"{pop}_pop_cubes"] > 0]
         if not options:
             return False
@@ -181,8 +181,8 @@ class PreGameButtons:
     @staticmethod
     async def placeExilesOrbital(game: GamestateHelper, player, interaction: discord.Interaction, customID: str):
         pop = customID.split("_")[1]
-        if pop not in ("money", "science"):
-            await interaction.followup.send("Choose a money or science cube.", ephemeral=True)
+        if pop not in FactionData.orbital_cube_types(player):
+            await interaction.followup.send("Choose a cube type your Orbital accepts.", ephemeral=True)
             return False
         tile = game.getLocationFromID(player["home_planet"])
         if game.gamestate["board"][tile].get("orbital_pop", [0])[0]:
