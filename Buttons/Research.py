@@ -170,7 +170,9 @@ class ResearchButtons:
             tech_data = json.load(f)
         available = [tech for tech in game.gamestate["available_techs"] if tech in tech_data]
         lowest = min((tech_data[tech]["base_cost"] for tech in available), default=None)
-        return [tech for tech in available if tech_data[tech]["base_cost"] == lowest]
+        cheapest = [tech for tech in available if tech_data[tech]["base_cost"] == lowest]
+        # the deck holds several copies of a tile, but the choice is the tech, not the copy
+        return list(dict.fromkeys(cheapest))
 
     @staticmethod
     async def offerCheapestTech(game: GamestateHelper, player, interaction: discord.Interaction):
