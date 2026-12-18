@@ -107,7 +107,8 @@ class TurnButtons:
             if any([len(Combat.findTilesInConflict(game)) > 0,
                     len(Combat.findUnownedTilesToTakeOver(game)) > 0,
                     len(Combat.findTilesInContention(game)) > 0]):
-                await Combat.startCombatThreads(game, interaction)
+                if not await Combat.startCombatThreads(game, interaction):
+                    return
                 msg += " after all battles are resolved"
             view = TurnButtons.endOfRoundButtons(game)
             asyncio.create_task(interaction.channel.send(msg + ".", view=view))
@@ -200,7 +201,8 @@ class TurnButtons:
             if any([len(Combat.findTilesInConflict(game)) > 0,
                     len(Combat.findUnownedTilesToTakeOver(game)) > 0,
                     len(Combat.findTilesInContention(game)) > 0]):
-                await Combat.startCombatThreads(game, interaction)
+                if not await Combat.startCombatThreads(game, interaction):
+                    return
                 msg += " after all battles are resolved"
             view = TurnButtons.endOfRoundButtons(game)
             await interaction.channel.send(msg + ".", view=view)
@@ -305,6 +307,8 @@ class TurnButtons:
         # Upkeep clears every pass, so this stops a stale or queued second press from running another round.
         if not game.is_everyone_passed():
             await interaction.channel.send("Not everyone has passed, so upkeep has already run or can't run yet.")
+            return
+        if not await Combat.validateCombatPlayers(game, interaction.channel):
             return
         if len(Combat.findTilesInConflict(game)) > 0:
             await interaction.channel.send("It appears some tiles are still in conflict. "

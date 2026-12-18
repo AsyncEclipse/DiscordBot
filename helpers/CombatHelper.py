@@ -309,8 +309,29 @@ class Combat:
             await Combat.promptNextSpeed(game, pos, channel, False)
 
     @staticmethod
+    async def validateCombatPlayers(game: GamestateHelper, channel):
+        colors = {player.get("color") for player in game.gamestate["players"].values()}
+        is_valid = True
+        for pos, tile in game.gamestate["board"].items():
+            unit_colors = {unit.split("-")[0] for unit in tile.get("player_ships", [])}
+            owner = tile.get("owner")
+            if owner:
+                unit_colors.add(owner)
+            missing = unit_colors - colors - {"ai"}
+            if missing:
+                is_valid = False
+                await channel.send(
+                    f"Combat and upkeep are blocked: {', '.join(sorted(missing))} in position {pos} "
+                    f"(system {tile['sector']}) has no matching player. "
+                    "Correct the player colors or units in the game save, then retry Pass "
+                    "or `/game start_combats`.")
+        return is_valid
+
+    @staticmethod
     async def startCombatThreads(game: GamestateHelper, interaction: discord.Interaction):
         channel = interaction.channel
+        if not await Combat.validateCombatPlayers(game, channel):
+            return False
         role = discord.utils.get(interaction.guild.roles, name=game.gamestate["game_id"])
         tiles = Combat.findTilesInConflict(game)
         game.createRoundNum()
@@ -449,6 +470,7 @@ class Combat:
                 p2 = game.getPlayerObjectFromColor(color2)
                 message += p2["player_name"] + "\n"
             asyncio.create_task(interaction.channel.send(message, view=view4))
+        return True
 
     @staticmethod
     def getCombatantShipsBySpeed(game: GamestateHelper, colorOrAI: str, playerShipsList, pos):
