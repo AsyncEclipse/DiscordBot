@@ -93,9 +93,9 @@ class HiveButtons:
         if tile not in Hive.harvest_sectors(game, player):
             await interaction.followup.send("That sector cannot be Harvested.", ephemeral=True)
             return
-        # Restart Harvest restores this snapshot, undoing the sector, cubes, unlock and Queen upgrade.
+        before = Hive.harvest_player_state(player)
         player["hiveHarvestUndo"] = {
-            "player": copy.deepcopy({k: v for k, v in player.items() if k != "hiveHarvestUndo"}),
+            "changes": [],
             "tile": {key: copy.deepcopy(game.gamestate["board"][tile][key])
                      for key in HARVEST_TILE_FIELDS if key in game.gamestate["board"][tile]},
         }
@@ -106,6 +106,7 @@ class HiveButtons:
                 player["hiveUnlockPending"] = player.get("hiveUnlockPending", 0) + 1
         player["hiveUpgradeAvailable"] = True
         player["hiveHarvest"] = tile
+        Hive.record_harvest_changes(player, before)
         game.update()
         await interaction.message.delete()
         content, view = HiveButtons.harvest_menu(game, player, tile)
@@ -161,6 +162,7 @@ class HiveButtons:
         if player[f"{cube}_pop_cubes"] + (returned == cube) < 2:
             await interaction.followup.send(f"No {cube} cube is left to place.", ephemeral=True)
             return
+        before = Hive.harvest_player_state(player)
         if returned is not None:  # the replaced cube goes back to the track it came from
             state.get("harvestTypes", {}).pop(key, None)
             state[f"{name}_pop"][int(index)] = 0
@@ -168,6 +170,7 @@ class HiveButtons:
                 player[f"{returned}_pop_cubes"] = min(13, player[f"{returned}_pop_cubes"] + 1)
         game.add_pop_specific(name, cube, int(index), tile, player_id, 0)  # the colony ship is spent below
         Hive.spend_harvest_ship(player)
+        Hive.record_harvest_changes(player, before)
         if cube != name.replace("adv", ""):
             state.setdefault("harvestTypes", {})[f"{name}{int(index) + 1}"] = cube
         game.update()
@@ -176,7 +179,7 @@ class HiveButtons:
             for track in CUBE_TYPES:
                 if player[f"{track}_pop_cubes"] < 13:
                     view.add_item(Button(label=track.capitalize(), style=discord.ButtonStyle.blurple,
-                                         custom_id=f"FCID{player['color']}_addCubeToTrack_{track}"))
+                                         custom_id=f"FCID{player['color']}_addCubeToTrack_{track}_hive"))
             await interaction.channel.send("A cube with no set track was replaced,"
                                            " please tell the bot what track you want it to go on.", view=view)
         await HiveButtons.showMenu(game, player, interaction, tile)
@@ -208,7 +211,9 @@ class HiveButtons:
         if not player.get("hiveUnlockPending") or index not in Hive.locked_slots(player):
             await interaction.followup.send("That Queen slot cannot be unlocked.", ephemeral=True)
             return
+        before = Hive.harvest_player_state(player)
         Hive.unlock_slot(player, index)
+        Hive.record_harvest_changes(player, before)
         player["hiveUnlockPending"] -= 1
         game.update()
         await interaction.channel.send(f"{player['player_name']} unlocked Queen slot {index + 1}.")
@@ -240,14 +245,21 @@ class HiveButtons:
         if snapshot is None:
             await interaction.followup.send("There is no Harvest to restart.", ephemeral=True)
             return
+        if "changes" not in snapshot:
+            # Old snapshots cannot distinguish Harvest changes from intervening events.
+            await interaction.followup.send("This Harvest predates safe restart tracking. Finish this Harvest"
+                                            " instead; the next Harvest can be restarted safely.", ephemeral=True)
+            return
         tile = player.get("hiveHarvest")
-        player.clear()
-        player.update(snapshot["player"])
+        Hive.undo_harvest_changes(player)
+        if player.get("upgradeUndo", {}).get("hiveHarvest") == tile:
+            player.pop("upgradeUndo", None)
+        for key in ("hiveHarvest", "hiveHarvestUndo", "hiveUnlockPending", "hiveUpgradeAvailable"):
+            player.pop(key, None)
         if tile in game.gamestate["board"]:
             state = game.gamestate["board"][tile]
             for key in HARVEST_TILE_FIELDS:
                 state.pop(key, None)
-            # An older save's snapshot holds the whole tile; take only what a Harvest changes.
             state.update(copy.deepcopy({key: snapshot["tile"][key]
                                         for key in HARVEST_TILE_FIELDS if key in snapshot["tile"]}))
         game.update()
@@ -264,30 +276,44 @@ class HiveButtons:
             await channel.send(f"{game.getPlayerObjectFromColor(taker)['player_name']} killed the Queen and takes"
                                f" the Hive trophy: +{Hive.TROPHY_VP} VP.")
         for player in game.gamestate["players"].values():
-            if not player.get("hiveLockPending") or player.get("hiveLockPrompted"):
+            if not player.get("hiveLockPending") or player.get("eliminated"):
                 continue
             with open("data/parts.json") as parts_file:
                 part_names = json.load(parts_file)
             view = View()
             for index, part in enumerate(player["starbase_parts"]):
-                if part != "lck":
+                if part not in ("lck", "mus"):
                     view.add_item(Button(label=f"Slot {index + 1} ({part_names[part]['name']})",
                                          style=discord.ButtonStyle.red,
                                          custom_id=f"FCID{player['color']}_hiveLock_{index}"))
             if not view.children:
                 player["hiveLockPending"] = 0
+                game.update()
                 continue
-            player["hiveLockPrompted"] = True
+            player.pop("hiveLockPrompted", None)
             game.update()
             await channel.send(f"{player['player_name']}, your Queen died: your Harvest score drops by 1 and a"
                                " Locked tile covers any Queen slot (a part in it is lost)."
                                " Choose the slot.", view=view)
 
     @staticmethod
+    async def blockPendingLocks(game: GamestateHelper, interaction: discord.Interaction, player=None):
+        players = [player] if player is not None else game.gamestate["players"].values()
+        if not any(other.get("hiveLockPending") and not other.get("eliminated") for other in players):
+            return False
+        await HiveButtons.offerLocks(game, interaction.channel)
+        players = [player] if player is not None else game.gamestate["players"].values()
+        if not any(other.get("hiveLockPending") and not other.get("eliminated") for other in players):
+            return False
+        await interaction.channel.send("The Hive must choose a Queen slot to lock before continuing"
+                                       " the turn or upkeep.")
+        return True
+
+    @staticmethod
     async def lock(game: GamestateHelper, player, interaction: discord.Interaction, buttonID: str):
         index = int(buttonID.split("_")[1])
         if (not player.get("hiveLockPending") or not 0 <= index < len(player["starbase_parts"])
-                or player["starbase_parts"][index] == "lck"):
+                or player["starbase_parts"][index] in ("lck", "mus")):
             await interaction.followup.send("That Queen slot cannot be locked.", ephemeral=True)
             return
         Hive.lock_slot(player, index)

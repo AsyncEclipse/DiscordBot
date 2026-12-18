@@ -223,9 +223,7 @@ class BuildButtons:
         if len([b for b in build.split(";") if b not in ("", "none")]) >= BuildButtons.buildLimit(player, suffix):
             ships.clear()  # build limit reached: only the finish button is left
         # same trades the spend step offers: science and money convert to materials
-        tradeVal = player["trade_value"]
-        budget = (player["materials"] + player["science"] // tradeVal
-                  + player["money"] // tradeVal * FactionData.of(player).get("money_trade_ratio", 1))
+        budget = PlayerHelper.build_budget(player)
         for counter, ship in enumerate(ships):
             ship_short = game.getShipShortName(ship)
             if ship_short in used or BuildButtons.hiveBlocks(game, player, build_loc, [ship_short],

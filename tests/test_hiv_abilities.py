@@ -1,6 +1,11 @@
 import copy
 import json
 
+import pytest
+
+from Buttons.Move import MoveButtons
+from helpers.PlayerHelper import PlayerHelper
+
 from helpers import Hive
 from helpers.CombatHelper import Combat
 from listeners.ButtonListener import ButtonListener
@@ -191,6 +196,7 @@ def test_converting_a_ship_into_the_queen(start_game, press):
     game.gamestate["board"]["201"]["player_ships"].append("blue-cru")
     game.gamestate["players"]["1"]["materials"] = 20
     game.update()
+    press(channel, 1, "FCIDblue_hiveLock_3")
     press(channel, 1, "FCIDblue_buildIn_201")
     assert "FCIDblue_hiveConvert_none_0_201" in buttons(channel)
     press(channel, 1, "FCIDblue_hiveConvert_none_0_201")
@@ -402,3 +408,179 @@ def test_upkeep_waits_for_an_open_harvest(start_game, press):
     press(channel, 1, "FCIDblue_hiveHarvestDone")
     press(channel, 1, "runUpkeep")
     assert reload(game).gamestate["roundNum"] == 2
+
+
+def test_restart_harvest_preserves_combat_losses_reputation_and_other_cube_changes(start_game, press):
+    game, channel = hive_game(start_game)
+    player = game.get_player(1)
+    player["harvestScore"] = 2
+    before_science = player["science_pop_cubes"]
+    game.update()
+    press(channel, 1, "FCIDblue_hiveHarvestSector_201")
+    press(channel, 1, "FCIDblue_hiveUnlock_6_201")
+    press(channel, 1, "FCIDblue_hivePut_201_money_0_science")
+
+    game = reload(game)
+    game.destroy_ship("blue-sb", "201", "red")
+    player = game.get_player(1)
+    player["reputation_track"][0] = 4
+    player["materials"] += 7
+    player["science_pop_cubes"] += 1
+    player["blackHoleReturn"] = ["bh_blue-cru_2"]
+    Hive.lock_slot(player, 0)
+    player["hiveLockPending"] = 0
+    game.update()
+    press(channel, 1, "FCIDblue_hiveRestartHarvest")
+
+    state = reload(game)
+    player = state.get_player(1)
+    assert player["ship_stock"][3] == 1
+    assert player["reputation_track"][0] == 4
+    assert player["materials"] == 10
+    assert player["blackHoleReturn"] == ["bh_blue-cru_2"]
+    assert player["harvestScore"] == 1
+    assert player["science_pop_cubes"] == before_science + 1
+    assert player["starbase_parts"][0] == "lck"
+    assert player["starbase_parts"][6] == "lck"
+    assert "blue-sb" not in state.gamestate["board"]["201"]["player_ships"]
+    assert state.gamestate["queenTrophy"] == "red"
+
+
+def test_restart_harvest_returns_only_discovery_parts_used_by_queen_upgrade(start_game, press):
+    game, channel = hive_game(start_game)
+    player = game.get_player(1)
+    player["ancient_parts"] = ["mus", "hyg"]
+    before_parts = list(player["starbase_parts"])
+    game.update()
+    press(channel, 1, "FCIDblue_hiveHarvestSector_201")
+    press(channel, 1, "FCIDblue_hiveUnlock_6_201")
+    press(channel, 1, "FCIDblue_upgradeShip_1_starbase_hiveq")
+    press(channel, 1, "FCIDblue_chooseUpgrade_1_starbase_empty_mus_6_hiveq")
+    game = reload(game)
+    assert game.get_player(1)["starbase_parts"][-1] == "mus"
+    game.get_player(1)["ancient_parts"].append("som")
+    game.update()
+    press(channel, 1, "FCIDblue_hiveRestartHarvest")
+    player = reload(game).get_player(1)
+    assert sorted(player["ancient_parts"]) == ["hyg", "mus", "som"]
+    assert player["starbase_parts"] == before_parts
+    assert "old_starbase_parts" not in player
+    assert "upgradeUndo" not in player
+
+
+def test_legacy_harvest_snapshot_cannot_rewind_the_player(start_game, press):
+    game, channel = hive_game(start_game)
+    player = game.get_player(1)
+    old_snapshot = copy.deepcopy(player)
+    player["hiveHarvest"] = "201"
+    player["hiveHarvestUndo"] = {"player": old_snapshot, "tile": {}}
+    player["materials"] = 99
+    game.update()
+    interaction = press(channel, 1, "FCIDblue_hiveRestartHarvest")
+    assert reload(game).get_player(1)["materials"] == 99
+    assert "Finish this Harvest" in interaction.followup.sent[-1][0]
+
+
+def symbiote_offer(start_game, run):
+    game, channel = hive_game(start_game)
+    game.add_tile("301", 0, "102")
+    game.gamestate["board"]["201"]["player_ships"] += ["blue-int", "blue-cru"]
+    game.move_unit("blue-sb", "201", "301")
+    run(MoveButtons.offerSymbiotes(game, game.get_player(1), FakeInteraction(channel), "201", "starbase", "301"))
+    teleport = next(cid for cid in buttons(channel) if "moveTo_201_interceptor_301_0" in cid)
+    return game, channel, teleport, channel.message_with(teleport)
+
+
+@pytest.mark.parametrize("continuation", ["FCIDblue_finishAction", "FCIDblue_startMove_2", "FCIDblue_endTurn"])
+def test_symbiote_offer_expires_when_play_continues(start_game, press, run, continuation):
+    game, channel, teleport, message = symbiote_offer(start_game, run)
+    press(channel, 1, continuation)
+    state = reload(game)
+    assert "hiveSymbiote" not in state.get_player(1)
+    assert message.id in channel.deleted
+    interaction = FakeInteraction(channel, message=message)
+    run(MoveButtons.moveTo(state, state.get_player(1), interaction, teleport.split("_", 1)[1],
+                           PlayerHelper("1", state.get_player(1))))
+    assert "blue-int" in reload(game).gamestate["board"]["201"]["player_ships"]
+    assert "no longer available" in interaction.followup.sent[-1][0]
+
+
+@pytest.mark.parametrize("change", ["cargo_leaves", "cargo_pinned", "carrier_leaves"])
+def test_symbiote_rechecks_the_current_ships_before_teleporting(start_game, run, change):
+    game, channel, teleport, message = symbiote_offer(start_game, run)
+    if change == "cargo_leaves":
+        game.move_unit("blue-int", "201", "301")
+    elif change == "carrier_leaves":
+        game.move_unit("blue-sb", "301", "201")
+    else:
+        game.gamestate["board"]["201"]["player_ships"] += ["red-cru", "red-cru"]
+    game.update()
+    state_before = copy.deepcopy(game.gamestate["board"])
+    interaction = FakeInteraction(channel, message=message)
+    run(MoveButtons.moveTo(game, game.get_player(1), interaction, teleport.split("_", 1)[1],
+                           PlayerHelper("1", game.get_player(1))))
+    assert reload(game).gamestate["board"] == state_before
+    assert "no longer available" in interaction.followup.sent[-1][0]
+
+
+def test_a_symbiote_offer_can_only_teleport_one_ship(start_game, press, run):
+    game, channel, teleport, message = symbiote_offer(start_game, run)
+    press(channel, 1, teleport)
+    assert message.id in channel.deleted
+    assert "hiveSymbiote" not in reload(game).get_player(1)
+    other = "FCIDblue_moveTo_201_cruiser_301_0_q0"
+    interaction = FakeInteraction(channel, message=message)
+    state = reload(game)
+    run(MoveButtons.moveTo(state, state.get_player(1), interaction, other.split("_", 1)[1],
+                           PlayerHelper("1", state.get_player(1))))
+    assert "blue-cru" in reload(game).gamestate["board"]["201"]["player_ships"]
+
+
+@pytest.mark.parametrize("action", ["startBuild", "finishAction", "endTurn", "passForRound", "readyForUpkeep"])
+def test_queen_lock_is_required_to_continue_the_turn_and_is_reoffered(start_game, press, action):
+    game, channel = hive_game(start_game)
+    game.destroy_ship("blue-sb", "201", "ai")
+    game.get_player(1)["hiveLockPrompted"] = True
+    game.gamestate["peopleToCheckWith"] = ["blue"]
+    game.update()
+    press(channel, 1, f"FCIDblue_{action}")
+    state = reload(game)
+    player = state.get_player(1)
+    assert player["hiveLockPending"] == 1
+    assert not player.get("passed") and not player.get("actionFinished")
+    assert state.gamestate["activePlayerColor"] == ["blue"]
+    assert state.gamestate["peopleToCheckWith"] == ["blue"]
+    assert "FCIDblue_hiveLock_0" in buttons(channel)
+    assert "must choose a Queen slot" in channel.sent[-1][0]
+
+
+def test_upkeep_waits_for_the_queen_lock_then_proceeds(start_game, press):
+    game, channel = hive_game(start_game)
+    game.destroy_ship("blue-sb", "201", "ai")
+    for player in game.gamestate["players"].values():
+        player["passed"] = True
+    game.update()
+    press(channel, 1, "runUpkeep")
+    assert reload(game).gamestate["roundNum"] == 1
+    assert "FCIDblue_hiveLock_0" in buttons(channel)
+    press(channel, 1, "FCIDblue_hiveLock_0")
+    press(channel, 1, "runUpkeep")
+    assert reload(game).gamestate["roundNum"] == 2
+
+
+def test_restart_harvest_undoes_the_track_choice_for_a_replaced_neutral_cube(start_game, press):
+    game, channel = hive_game(start_game)
+    tile = game.gamestate["board"]["201"]
+    tile["neutral_pop"] = [1]
+    before_player = copy.deepcopy(game.get_player(1))
+    game.update()
+    press(channel, 1, "FCIDblue_hiveHarvestSector_201")
+    press(channel, 1, "FCIDblue_hivePut_201_neutral_0_money")
+    press(channel, 1, "FCIDblue_addCubeToTrack_science_hive")
+    assert reload(game).get_player(1)["science_pop_cubes"] == before_player["science_pop_cubes"] + 1
+    press(channel, 1, "FCIDblue_hiveRestartHarvest")
+    state = reload(game)
+    assert state.get_player(1) == before_player
+    assert state.gamestate["board"]["201"]["neutral_pop"] == [1]
+    press(channel, 1, "FCIDblue_addCubeToTrack_money_hive")
+    assert reload(game).get_player(1) == before_player

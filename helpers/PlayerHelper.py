@@ -214,10 +214,21 @@ class PlayerHelper:
             slots = len(printed.get(f"{ship}_parts", []))
             for key in (f"{ship}_parts", f"old_{ship}_parts"):
                 parts = player.get(key)
-                if parts is not None and len(parts) < slots:
-                    parts.extend(["empty"] * (slots - len(parts)))
-                while parts is not None and len(parts) > slots and "empty" in parts:
+                if parts is None:
+                    continue
+                occupied_slots = len(parts) - parts.count("mus")
+                if occupied_slots < slots:
+                    index = parts.index("mus") if "mus" in parts else len(parts)
+                    parts[index:index] = ["empty"] * (slots - occupied_slots)
+                while len(parts) - parts.count("mus") > slots and "empty" in parts:
                     parts.remove("empty")  # a slot the board no longer prints (Swarm)
+
+    @staticmethod
+    def build_budget(player):
+        """Materials available after the same resource trades offered when paying for a build."""
+        return (player["materials"] + player["science"] // FactionData.trade_value(player, "science")
+                + player["money"] // FactionData.trade_value(player, "money")
+                * FactionData.of(player).get("money_trade_ratio", 1))
 
     def getAvailableShipParts(self):
         with open("data/parts.json", "r") as f:
@@ -324,6 +335,8 @@ class PlayerHelper:
                 self.adjust_influence(count)
         if "graveYard" in self.stats:
             for cube in self.stats["graveYard"]:
+                if cube == "orbital_pop" and FactionData.orbital_cube_types(self.stats) == ["money"]:
+                    cube = "money_pop"
                 if "neutral" not in cube and "orbital" not in cube and "disc" not in cube:
                     self.stats[cube + "_cubes"] = self.stats[cube + "_cubes"] + 1
                 else:

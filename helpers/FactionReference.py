@@ -404,8 +404,7 @@ def faction_references(community_factions=True):
                          "- **Larval Hive:** You may only place gold (Money) into Orbitals. Ships can only be built"
                          " in sectors with an Orbital (one built in the same Build action counts). Orbital cost 3.",
                          "- **Plague:** Up to 12 Interceptors, 6 Cruisers, 3 Dreadnoughts and 6 Starbases, with"
-                         " reduced capabilities, slots and cost. Minor Species cannot rescue Swarm build costs"
-                         " (text only: the bot does not apply Minor Species discounts).",
+                         " reduced capabilities, slots and cost. Minor Species do not reduce Swarm build costs.",
                          "- **Swarm:** Move activations from a single action must be spent on different ships.",
                          "- **Kill Em All:** Excess damage done to Swarm ships is applied to another ship of the"
                          " same class.",

@@ -4,6 +4,8 @@ The Queen is the faction's Starbase ("sb"): it moves like the Turtugan Harvester
 (`FactionData.mobile_starbase`), and `ship_stock[3]` is the "only 1 Queen" guard
 (0 while she lives, 1 once she dies).
 """
+import copy
+
 from helpers import FactionData
 
 SHIP_RANK = {"int": 0, "cru": 1, "drd": 2, "sb": 3}
@@ -109,3 +111,56 @@ def queen_destroyed(game, owner_color, destroyer):
     if destroyer not in ("ai", "blackhole", "supernova") and destroyer != owner_color:
         game.gamestate["queenTrophy"] = destroyer
         game.gamestate["queenTrophyNews"] = destroyer  # offerLocks announces it, it has a channel
+
+
+HARVEST_PLAYER_FIELDS = (
+    "money_pop_cubes", "science_pop_cubes", "material_pop_cubes", "colony_ships",
+    "harvest_colony_ships", "harvestScore", "starbase_parts", "old_starbase_parts",
+    "ancient_parts", "detailsOflastAction",
+)
+
+
+def harvest_player_state(player):
+    return {key: copy.deepcopy(player[key]) for key in HARVEST_PLAYER_FIELDS if key in player}
+
+
+def record_harvest_changes(player, before):
+    """Record only this Harvest operation, so other events are never part of its undo."""
+    snapshot = player.get("hiveHarvestUndo")
+    if snapshot is None or "changes" not in snapshot:
+        return
+    after = harvest_player_state(player)
+    for key in HARVEST_PLAYER_FIELDS:
+        if before.get(key) != after.get(key):
+            snapshot["changes"].append([key, before.get(key), after.get(key)])
+
+
+def undo_harvest_changes(player):
+    for key, before, after in reversed(player["hiveHarvestUndo"]["changes"]):
+        current = player.get(key)
+        if isinstance(after, int):
+            if before is None and current == after:
+                player.pop(key, None)
+            else:
+                player[key] = max(0, current - (after - (before or 0)))
+        elif key in ("starbase_parts", "old_starbase_parts") and before is not None:
+            for index in reversed(range(len(after))):
+                if index >= len(current) or current[index] != after[index]:
+                    continue
+                if index >= len(before):
+                    current.pop(index)
+                elif before[index] != after[index]:
+                    current[index] = before[index]
+        elif key == "ancient_parts":
+            for part in set((before or []) + after):
+                difference = (before or []).count(part) - after.count(part)
+                if difference > 0:
+                    current.extend([part] * difference)
+                for count in range(-difference):
+                    if part in current:
+                        current.remove(part)
+        elif current == after:
+            if before is None:
+                player.pop(key, None)
+            else:
+                player[key] = before

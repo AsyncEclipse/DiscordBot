@@ -241,6 +241,11 @@ class GamestateHelper:
             gamestate = json.load(f)
         for player in gamestate.get("players", {}).values():
             PlayerHelper.sync_blueprint_slots(player)
+            if not FactionData.of(player).get("minor_species_build_discounts", True):
+                # Remove Minor Species discounts applied by older bot versions.
+                for key, value in FactionData.BY_NAME[player["name"]].items():
+                    if key.startswith("cost_"):
+                        player[key] = value
         return gamestate
 
     def saveEndRound(self):
@@ -932,6 +937,9 @@ class GamestateHelper:
             else:
                 found = True
             if found:
+                if (i == "orbital_pop"
+                        and FactionData.orbital_cube_types(self.gamestate["players"][playerID]) == ["money"]):
+                    i = "money_pop"
                 if not graveYard:
                     if "neutral" not in i and "orbital" not in i and "disc" not in i:
                         if  self.gamestate["players"][playerID][i.replace("adv", "") + "_cubes"] < 13:
@@ -1480,7 +1488,8 @@ class GamestateHelper:
         pID = self.get_player_from_color(player['color'])
         loc = self._relation_slot(pID)
         self.gamestate["players"][pID]["reputation_track"][loc] += f"-minor-{minor_species_name}"
-        if "Discount" in minor_species_name and "Tech" not in minor_species_name:
+        if ("Discount" in minor_species_name and "Tech" not in minor_species_name
+                and FactionData.of(player).get("minor_species_build_discounts", True)):
             discountedUnit = minor_species_name.replace(" Discount", "").replace("Dreadnought", "dread").lower()
             discount = 1
             if "dread" in discountedUnit or "monolith" in discountedUnit:
@@ -1537,7 +1546,8 @@ class GamestateHelper:
             if isinstance(tile, str) and "minor" in tile:
                 minorName = tile.split("-")[2]
                 self.gamestate["minor_species"].append(minorName)
-                if "Discount" in minorName and "Tech" not in minorName:
+                if ("Discount" in minorName and "Tech" not in minorName
+                        and FactionData.of(player1).get("minor_species_build_discounts", True)):
                     discountedUnit = minorName.replace(" Discount", "").replace("Dreadnought", "dread").lower()
                     discount = 1
                     if "dread" in discountedUnit or "monolith" in discountedUnit:

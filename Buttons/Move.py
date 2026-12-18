@@ -239,6 +239,7 @@ class MoveButtons:
 
     @staticmethod
     async def startMove(game: GamestateHelper, player, interaction: discord.Interaction, buttonID: str, button: bool):
+        await MoveButtons.expireSymbiotes(game, player, interaction.channel)
         nested = "herRegroup" in buttonID
         raid_resume = "herRaidResume" in buttonID
         phase = buttonID.rsplit("_", 1)[1] if nested else ""
@@ -502,6 +503,16 @@ class MoveButtons:
         moveCount = int(buttonID.split("_")[4])
         player_color = player["color"]
         shipName = f"{player_color}-{game.getShipShortName(shipType)}"
+        symbiote = moveCount == 0 and FactionData.has(player, "symbiotes")
+        if symbiote:
+            offer = player.get("hiveSymbiote", {})
+            if (offer.get("message") != interaction.message.id or offer.get("origin") != originT
+                    or offer.get("destination") != destination or shipType not in offer.get("ships", [])
+                    or offer.get("carrier") not in game.gamestate["board"][destination]["player_ships"]
+                    or not MoveButtons.getMovableShipsOfType(game, player, originT, shipType)):
+                await interaction.followup.send("That Symbiote move is no longer available.", ephemeral=True)
+                return
+        await MoveButtons.expireSymbiotes(game, player, interaction.channel)
         if one_move_per_ship(player) and 1 <= moveCount <= FactionData.action_apt(player, "move"):
             if MoveButtons.getMovableShipsOfType(game, player, originT, shipType, moveCount) < 1:
                 # a stale button, a ship that already moved, or a bad 3rd class
@@ -607,8 +618,7 @@ class MoveButtons:
             game.update_player(player_helper)
         player_helper.specifyDetailsOfAction(f"Moved a {Hive.ship_label(player, shipType)} from {originT} to {destination}.")
         game.update_player(player_helper)
-        if moveCount == 0 and FactionData.has(player, "symbiotes"):  # a Symbiote teleport rides on a move that was already paid for
-            await interaction.message.delete()
+        if symbiote:  # the carrier already paid for this move
             return
         if nested:
             phase = buttonID.rsplit("_", 1)[1]
@@ -638,7 +648,7 @@ class MoveButtons:
         await MoveButtons.sendMoveContinuation(game, player, interaction, moveCount, queue_remaining,
                                                originT, shipType, queue_suffix, game.get_tile_label(destination),
                                                destination)
-        if not lost:
+        if not lost and 1 <= moveCount <= FactionData.action_apt(player, "move"):
             await MoveButtons.offerSymbiotes(game, player, interaction, originT, shipType, destination)
 
     @staticmethod
@@ -647,17 +657,36 @@ class MoveButtons:
         """The Hive: a smaller unpinned ship may be teleported along (a moveTo that spends no activation)."""
         if not FactionData.has(player, "symbiotes"):
             return
+        await MoveButtons.expireSymbiotes(game, player, interaction.channel)
         view = View()
+        eligible = []
         moved_rank = Hive.SHIP_RANK[game.getShipShortName(shipType)]
         for short, name in (("int", "interceptor"), ("cru", "cruiser"), ("drd", "dreadnought")):
             if Hive.SHIP_RANK[short] < moved_rank and MoveButtons.getMovableShipsOfType(game, player, origin, name):
+                eligible.append(name)
                 view.add_item(Button(label=f"Teleport a {name}", style=discord.ButtonStyle.green,
                                      emoji=Emoji.getEmojiByName(player["color"] + short),
                                      custom_id=f"FCID{player['color']}_moveTo_{origin}_{name}_{destination}_0_q0"))
         if view.children:
-            await interaction.channel.send(f"{player['player_name']}, Symbiotes: you may teleport one smaller"
-                                           f" ship from {game.get_tile_label(origin)} to"
-                                           f" {game.get_tile_label(destination)} for free.", view=view)
+            message = await interaction.channel.send(f"{player['player_name']}, Symbiotes: you may teleport one smaller"
+                                                     f" ship from {game.get_tile_label(origin)} to"
+                                                     f" {game.get_tile_label(destination)} for free.", view=view)
+            player["hiveSymbiote"] = {"message": message.id, "origin": origin, "destination": destination,
+                                      "ships": eligible,
+                                      "carrier": f"{player['color']}-{game.getShipShortName(shipType)}"}
+            game.update()
+
+    @staticmethod
+    async def expireSymbiotes(game: GamestateHelper, player, channel):
+        offer = player.pop("hiveSymbiote", None)
+        if offer is None:
+            return
+        game.update()
+        try:
+            message = await channel.fetch_message(offer["message"])
+            await message.delete()
+        except discord.NotFound:
+            print(f"Symbiote offer {offer['message']} was already deleted.")
 
     @staticmethod
     async def sendMoveContinuation(game: GamestateHelper, player, interaction: discord.Interaction, moveCount: int,

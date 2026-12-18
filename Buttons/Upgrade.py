@@ -201,8 +201,11 @@ class UpgradeButtons:
         if discTileUpgrade == "hiveq" and (ship != "starbase" or not player.get("hiveUpgradeAvailable")):
             await interaction.followup.send("That Queen upgrade is not available.", ephemeral=True)
             return
+        before = Hive.harvest_player_state(player) if discTileUpgrade == "hiveq" else None
         player_helper.renameOldExileParts(ship)
         player_helper.setOldShipParts(ship)
+        if before is not None:
+            Hive.record_harvest_changes(player, before)
         game.update_player(player_helper)
         if discTileUpgrade == "mus":
             return await UpgradeButtons.chooseUpgrade(game, player, interaction,
@@ -385,6 +388,7 @@ class UpgradeButtons:
                     used.append(key)
         if newPart in DISCOVERY_PART_IDS and newPart in player_helper.stats["ancient_parts"]:
             player_helper.stats["ancient_parts"].remove(newPart)
+        before = Hive.harvest_player_state(undo) if hive_free else None
         oldName = "Nothing" if newPart == "mus" else part_stats[oldPart]['name']
         player_helper.stats[f"{ship}_parts"] = newParts
         if player_helper.stats.get("researchUpgrade") == discTileUpgrade:
@@ -400,6 +404,8 @@ class UpgradeButtons:
             player_helper.stats["upgradeUndo"] = undo
         player_helper.specifyDetailsOfAction(f"Replaced {oldName} with {part_stats[newPart]['name']}"
                                              f" on their {Hive.ship_label(player, ship).capitalize()}.")
+        if before is not None:
+            Hive.record_harvest_changes(player, before)
         game.update_player(player_helper)
         drawing = DrawHelper(game.gamestate)
         image = await asyncio.to_thread(drawing.player_area, player_helper.stats)

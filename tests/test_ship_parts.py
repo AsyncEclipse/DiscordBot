@@ -1,4 +1,7 @@
+import copy
 import json
+
+import pytest
 
 from helpers.GamestateHelper import GamestateHelper
 from helpers.PlayerHelper import PlayerHelper
@@ -36,3 +39,30 @@ def test_old_exile_part_is_renamed_so_custom_ids_parse():
     stats["orb_parts"] = ["iot_exile", "empty"]
     PlayerHelper("1", stats).renameOldExileParts("orb")
     assert stats["orb_parts"] == ["iotexile", "empty"]
+
+
+@pytest.mark.parametrize("faction,ship", [("hyd", "interceptor"), ("hiv", "starbase"), ("swa", "cruiser")])
+def test_loading_muon_sources_keeps_real_slots_and_part_positions(make_game, faction, ship):
+    stats = _stats(faction)
+    parts = list(stats[f"{ship}_parts"])
+    parts[1] = "empty"
+    stats[f"{ship}_parts"] = parts + ["mus", "mus"]
+    stats[f"old_{ship}_parts"] = parts + ["mus"]
+    expected = copy.deepcopy(stats)
+    game = make_game({"players": {"1": stats}, "board": {}})
+    assert game.get_player(1) == expected
+    game.update()
+    assert GamestateHelper(None, game.game_id).get_player(1) == expected
+
+
+def test_blueprint_growth_adds_slots_before_external_muon_sources():
+    stats = _stats("hyd", interceptor_parts=["ioc", "mus"])
+    slots = len(_stats("hyd")["interceptor_parts"])
+    PlayerHelper.sync_blueprint_slots(stats)
+    assert stats["interceptor_parts"] == ["ioc"] + ["empty"] * (slots - 1) + ["mus"]
+
+
+def test_old_swarm_extra_slot_is_removed_without_counting_muon_sources():
+    stats = _stats("swa", interceptor_parts=["empty", "ioc", "nud", "mus"])
+    PlayerHelper.sync_blueprint_slots(stats)
+    assert stats["interceptor_parts"] == ["ioc", "nud", "mus"]

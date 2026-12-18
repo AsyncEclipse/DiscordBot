@@ -4,6 +4,7 @@ from Buttons.Alliance import AllianceButtons
 from Buttons.DiplomaticRelations import DiplomaticRelationsButtons
 from Buttons.Explore import ExploreButtons
 from Buttons.Harvester import HarvesterButtons
+from Buttons.Hive import HiveButtons
 from Buttons.Population import PopulationButtons
 from Buttons.Pulsar import PulsarButtons
 from helpers.EmojiHelper import Emoji
@@ -77,6 +78,8 @@ class TurnButtons:
 
     @staticmethod
     async def endTurn(player, game: GamestateHelper, interaction: discord.Interaction):
+        if await HiveButtons.blockPendingLocks(game, interaction, player):
+            return
         if player["color"] not in game.gamestate.get("activePlayerColor", []):
             try:
                 await interaction.message.delete()
@@ -146,6 +149,8 @@ class TurnButtons:
     @staticmethod
     async def passForRound(player, game: GamestateHelper, interaction: discord.Interaction,
                            player_helper: PlayerHelper):
+        if await HiveButtons.blockPendingLocks(game, interaction, player):
+            return
         from helpers.CombatHelper import Combat
         player_helper.stats["allianceLeaveClosed"] = True
         game.update_player(player_helper)
@@ -264,6 +269,8 @@ class TurnButtons:
 
     @staticmethod
     async def readyForUpkeep(game: GamestateHelper, player, interaction: discord.Interaction, p1: PlayerHelper):
+        if await HiveButtons.blockPendingLocks(game, interaction, player):
+            return
         from Buttons.Influence import InfluenceButtons
         color = player["color"]
         pending = InfluenceButtons.pendingInfluence(game, player)
@@ -291,6 +298,8 @@ class TurnButtons:
 
     @staticmethod
     async def runUpkeep(game: GamestateHelper, interaction: discord.Interaction):
+        if await HiveButtons.blockPendingLocks(game, interaction):
+            return
         from helpers.CombatHelper import Combat
         from Buttons.DiscoveryTile import DiscoveryTileButtons
         # Upkeep clears every pass, so this stops a stale or queued second press from running another round.
@@ -654,7 +663,7 @@ class TurnButtons:
                     if f"{player['color']}-orb" in game.gamestate["board"][pos]["player_ships"]]
         if not orbitals:
             return "you have no sector with an Orbital to build in"
-        if player["materials"] < PlayerShip(player, "int", orbitals[0]).cost:
+        if PlayerHelper.build_budget(player) < PlayerShip(player, "int", orbitals[0]).cost:
             return "you cannot afford an Interceptor"
         return None
 
@@ -737,6 +746,8 @@ class TurnButtons:
     @staticmethod
     async def finishAction(player, game: GamestateHelper, interaction: discord.Interaction,
                            player_helper: PlayerHelper):
+        if await HiveButtons.blockPendingLocks(game, interaction, player):
+            return
         player_helper.stats.pop("pulsarBuild", None)
         if interaction.message is not None:
             try:

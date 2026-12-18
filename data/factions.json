@@ -4764,6 +4764,7 @@
                 "artwork": "swarm",
                 "setup_color": "green",
                 "community": true,
+                "minor_species_build_discounts": false,
                 "abilities": [
                         "larval_hive",
                         "swarm_moves",

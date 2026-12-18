@@ -1,5 +1,7 @@
 """The Swarm: Larval Hive, Swarm, Kill Em All and Gnats."""
 
+import pytest
+
 from discord.ui import View
 
 from Buttons.Build import BuildButtons
@@ -479,3 +481,63 @@ def test_the_extra_gnats_build_offers_only_sectors_with_an_orbital(make_game, ru
                                 player_helper(game, "blue")))
     tiles = [cid for cid in buttons(channel) if "_buildIn_" in cid]
     assert tiles == ["FCIDblue_buildIn_101"]
+
+
+@pytest.mark.parametrize("faction,discount", [("swa", 0), ("hyd", 1)])
+@pytest.mark.parametrize("minor,cost_key,multiplier", [
+    ("Cruiser Discount", "cost_cruiser", 1),
+    ("Dreadnought Discount", "cost_dread", 2),
+    ("Orbital Discount", "cost_orbital", 1),
+    ("Monolith Discount", "cost_monolith", 2),
+])
+def test_minor_species_build_discounts_and_breaking_relations(
+        make_game, faction, discount, minor, cost_key, multiplier):
+    game = make_game({"players": {"1": player_stats(faction, color="blue")}, "board": {},
+                      "minor_species": [minor]})
+    player = game.get_player(1)
+    before = player[cost_key]
+    assert game.formMinorSpeciesRelations(player, minor)
+    assert player[cost_key] == before - discount * multiplier
+    assert any(minor in str(slot) for slot in player["reputation_track"])
+    game.breakMinorSpecies(player)
+    assert player[cost_key] == before
+    assert game.gamestate["minor_species"] == [minor]
+
+
+def test_loading_a_swarm_save_removes_old_minor_species_build_discounts(make_game):
+    game = make_game({"players": {"1": _swarm(cost_cruiser=2,
+                      reputation_track=["mixed-minor-Cruiser Discount", "rep", "rep", "rep"])},
+                      "board": {}, "minor_species": []})
+    assert game.get_player(1)["cost_cruiser"] == 3
+    game.breakMinorSpecies(game.get_player(1))
+    assert game.get_player(1)["cost_cruiser"] == 3
+
+
+@pytest.mark.parametrize("graveyard", [False, True])
+@pytest.mark.parametrize("faction", ["swa", "hyd"])
+def test_orbital_cube_returns_use_the_factions_cube_types(make_game, graveyard, faction):
+    game = make_game({"players": {"1": player_stats(faction, color="blue", money_pop_cubes=10)},
+                      "board": {"101": {"owner": "blue", "player_ships": ["blue-orb"], "orbital_pop": [1]}}})
+    player = game.get_player(1)
+    assert game.remove_pop(["orbital_pop"], "101", "1", graveyard) == (0, int(faction != "swa" and not graveyard))
+    if graveyard:
+        assert player["graveYard"] == (["money_pop"] if faction == "swa" else ["orbital_pop"])
+        assert player_helper(game, "blue").upkeep() == (0, int(faction != "swa"))
+    assert player["money_pop_cubes"] == (11 if faction == "swa" else 10)
+
+
+def test_old_swarm_orbital_graveyard_cubes_return_gold_without_a_choice(make_game):
+    game = make_game({"players": {"1": _swarm(graveYard=["orbital_pop"], money_pop_cubes=12)}, "board": {}})
+    assert player_helper(game, "blue").upkeep() == (0, 0)
+    assert game.get_player(1)["money_pop_cubes"] == 13
+
+
+@pytest.mark.parametrize("science,money,can_build", [(3, 0, True), (0, 3, True), (2, 2, False)])
+def test_gnats_build_affordability_includes_legal_trades(make_game, run, science, money, can_build):
+    game = _build_game(make_game, ["blue-orb"], materials=0, science=science, money=money)
+    player = game.get_player(1)
+    assert (TurnButtons.gnatsBlocker(game, player, "build") is None) == can_build
+    game.gamestate["player_count"] = 1
+    channel = FakeChannel()
+    run(TurnButtons.finishAction(player, game, FakeInteraction(channel), player_helper(game, "blue")))
+    assert ("FCIDblue_gnatsAction_build" in buttons(channel)) == can_build

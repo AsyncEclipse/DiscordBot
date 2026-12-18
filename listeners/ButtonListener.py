@@ -251,6 +251,16 @@ class ButtonListener(commands.Cog):
             return
         if not await PreGameButtons.canResolve(game, interaction, player, customID):
             return
+        if (player.get("hiveLockPending") and customID.startswith((
+                "startBuild", "startMove", "startUpgrade", "startExplore", "startResearch", "startInfluence",
+                "build", "finishBuild", "finishSpendForBuild", "hiveConvert", "hiveHarvest",
+                "moveFrom", "moveThisShip", "moveTo", "upgradeShip", "chooseUpgrade"))):
+            if await HiveButtons.blockPendingLocks(game, interaction, player):
+                return
+        if player.get("hiveSymbiote") and not (customID.startswith("moveTo_")
+                                               and customID.split("_")[4] == "0"):
+            if customID != "showReputation":
+                await MoveButtons.expireSymbiotes(game, player, interaction.channel)
         task_result = False
         # The guard above compares this against the raw custom id, FCID prefix included.
         game.saveLastButtonPressed(interaction.data["custom_id"], pressed_at, interaction.message.id)

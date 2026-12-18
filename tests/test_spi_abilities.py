@@ -3,6 +3,8 @@ import asyncio
 import json
 import random
 
+from discord.ui import View
+
 from Buttons.Build import BuildButtons
 from Buttons.DiscoveryTile import DiscoveryTileButtons
 from Buttons.Draft import DraftButtons
@@ -339,3 +341,13 @@ def test_trade_ratio_text_names_the_science_ratio():
     hydran = {"name": FactionData.FACTIONS["hyd"]["name"], "trade_value": 3}
     assert FactionData.trade_ratio_text(spiral) == "3:1, science 2:1"
     assert FactionData.trade_ratio_text(hydran) == "3:1"
+
+
+def test_build_menu_includes_ships_affordable_with_spiral_science_trades(make_game):
+    game = make_game({"players": {"1": spiral(materials=0, science=6, money=0)},
+                      "board": {"101": {"owner": "blue", "sector": 101, "player_ships": []}}})
+    view = BuildButtons.buildBuildButtonsView(None, "none", 0, "101", View(), game.get_player(1), game)
+    assert any(button.label.startswith("Interceptor") for button in view.children)
+    game.get_player(1)["science"] = 5
+    view = BuildButtons.buildBuildButtonsView(None, "none", 0, "101", View(), game.get_player(1), game)
+    assert not any(button.label.startswith("Interceptor") for button in view.children)
