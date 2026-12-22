@@ -28,6 +28,11 @@ def has(player, ability):
     return ability in of(player).get("abilities", [])
 
 
+def mobile_starbase(player):
+    """The faction's Starbase has a drive and moves (the Harvester, the Hive Queen)."""
+    return has(player, "harvester") or has(player, "queen")
+
+
 TECH_TRACK = [-8, -6, -4, -3, -2, -1, 0, 0]
 TECH_TRACK_VP = [0, 0, 0, 0, 1, 2, 3, 5]
 CALL_TO_ARMS_MATERIALS = {"int": 1, "cru": 2, "drd": 3}
@@ -99,6 +104,11 @@ def call_to_arms_materials(player):
 def tech_masters_extra(player):
     """Tech Masters' extra science: the first wrong-tray cost and the step added per later use."""
     return of(player).get("tech_masters_extra", TECH_MASTERS_EXTRA)
+
+
+def orbital_cube_types(player):
+    """The cube types an orbital takes: gold only for Larval Hive."""
+    return ["money"] if has(player, "larval_hive") else ["money", "science"]
 
 
 def action_apt(player, action, default=None):

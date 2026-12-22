@@ -4,6 +4,8 @@ Carapace missiles and rift dice defer combat-end checks until their target butto
 pressed. If that hit removes the last ship of a side, the deferred path must call
 `checkCombatEnd`; otherwise the pairing never advances.
 """
+import pytest
+
 from helpers.CombatHelper import Combat
 from tests.fakes import FakeInteraction, POS, offered_ids, player_stats
 
@@ -67,3 +69,56 @@ def test_mixed_rift_and_ion_salvo_ends_the_combat_once(make_game, no_random, run
 
     draws = [cid for cid in offered_ids(inter) if "drawReputation" in cid]
     assert draws == ["FCIDblue_drawReputation_2_101_1_blue"]
+
+
+@pytest.mark.parametrize("choices, survivors", [
+    (("no", "no"), 1), (("no", "yes"), 1), (("yes", "no"), 2), (("yes", "yes"), 1),
+])
+@pytest.mark.parametrize("enemy, has_waiting_opponent", [
+    ("ai-anc", False), ("ai-anc", True), ("ai-gcds", False),
+])
+def test_swarm_rift_backfire_choices_offer_one_reputation_draw(
+        make_game, no_random, run, choices, survivors, enemy, has_waiting_opponent):
+    """aeb58 round 5: two sixes kill an Ancient and backfire on two Interceptors."""
+    game = make_game({
+        "advanced_ai": False, "wa_ai": False, "player_count": 2,
+        "rift_cannon": 1,
+        "players": {"1": player_stats("swa", interceptor_parts=["rican", "nud"]),
+                    "2": player_stats("hyd", color="red")},
+        "board": {"202": {"owner": 0, "sector": 211, "disctile": 0,
+                          "player_ships": [enemy, "blue-int", "blue-int", "blue-int"],
+                          "attacker": ["blue"], "defender": ["ai"],
+                          "combatants": ["ai", "blue"]}},
+    })
+    if has_waiting_opponent:
+        game.gamestate["board"]["202"]["player_ships"].append("red-int")
+    interaction = FakeInteraction()
+    no_random([6, 3, 6])
+    run(Combat.rollDice(game, "rollDice_202_blue_1_deleteMsg", interaction))
+    tile = game.gamestate["board"]["202"]
+    assert len(tile["gnatsPending"]) == 2
+    assert not game.gamestate.get("reputationOffers")
+    tokens = [entry["token"] for entry in tile["gnatsPending"]]
+    for index, (token, choice) in enumerate(zip(tokens, choices)):
+        run(Combat.resolveGnatSacrifice(game, interaction, f"gnatsSacrifice_202_{choice}_{token}"))
+        if index == 0:
+            assert not game.gamestate.get("reputationOffers")
+            assert tile["unresolvedHits"] == 1
+
+    assert tile["player_ships"].count("blue-int") == survivors
+    assert not tile.get("gnatsPending")
+    assert not tile.get("gnatsDecided")
+    if has_waiting_opponent or enemy == "ai-gcds":
+        assert Combat.pairingStillPresent(game, "202")
+        assert not game.gamestate.get("reputationOffers")
+        assert any("rollDice_202_" in cid for cid in offered_ids(interaction))
+        return
+    offers = list(game.gamestate.get("reputationOffers", {}).values())
+    assert [(offer["count"], offer["system"], offer["color"]) for offer in offers] == [
+        (2, 211, "blue")]
+    assert [cid for cid in offered_ids(interaction) if "drawReputation" in cid] == [
+        "FCIDblue_drawReputation_2_211_1_blue"]
+
+    run(Combat.resolveGnatSacrifice(game, interaction, f"gnatsSacrifice_202_no_{tokens[-1]}"))
+    run(Combat.assignHitTo(game, "assignHitTo_202_blue_ai-anc_6_3_defer", interaction, True))
+    assert len(game.gamestate["reputationOffers"]) == 1

@@ -78,8 +78,8 @@ class GameCommands(commands.GroupCog, name="game"):
     async def start_combats(self, interaction: discord.Interaction):
         game = GamestateHelper(interaction.channel)
         await interaction.response.defer(thinking=False)
-        await Combat.startCombatThreads(game, interaction)
-        await interaction.followup.send("Started Combats")
+        if await Combat.startCombatThreads(game, interaction):
+            await interaction.followup.send("Started Combats")
     color_choices = [app_commands.Choice(name="Blue", value="blue"),
                      app_commands.Choice(name="Red", value="red"),
                      app_commands.Choice(name="Yellow", value="yellow"),

@@ -152,3 +152,25 @@ def test_explicit_restart_keeps_damage_and_refuses_pending_hits(make_game, run):
     assert tile["currentSpeed"] > 99
     assert not tile.get("rolledSteps")
     assert game.add_damage("blue-cru", POS, 0) == 1
+
+
+def test_a_second_ship_type_does_not_roll_once_the_battle_is_over(make_game, no_random, run):
+    """Two ship types at the same initiative: the first salvo ends the battle, so the
+    second type must not fire into it (the Hive Queen rolled after her Dreadnought won)."""
+    game = make_game({"player_count": 2, "players": players("blue", "red"),
+                      "board": board_tile(["blue-cru", "blue-drd", "ai-anc"], 0),
+                      "advanced_ai": False, "wa_ai": False})
+    blue = game.get_player_from_color("blue")
+    game.gamestate["players"][str(blue)]["cruiser_parts"] = ["ioc", "ioc", "ioc", "nus", "hul"]
+    game.gamestate["players"][str(blue)]["dreadnought_parts"] = ["ioc", "nus", "hul", "hul", "hul", "hul"]
+    game.setAttackerAndDefender(["blue"], ["ai"], POS)
+    game.update()
+    interaction = FakeInteraction()
+
+    no_random([6, 6, 6, 6, 6])
+    run(Combat.rollDice(game, f"rollDice_{POS}_blue_1_deleteMsg", interaction))
+
+    assert [content.splitlines()[0] for content, _kwargs in interaction.channel.sent
+            if content and "rolled the following" in content] == [
+                "blue rolled the following with their 1 cruiser on initiative 1:"]
+    assert "ai-anc" not in game.gamestate["board"][POS]["player_ships"]

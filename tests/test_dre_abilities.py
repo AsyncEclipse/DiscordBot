@@ -1,12 +1,14 @@
 """Dread Armada: Bloodlust, Armada Orders (build, upgrade, move) and Call to Glory."""
 
 import discord
+import pytest
 from discord.ui import View
 
 from Buttons.Build import BuildButtons
 from Buttons.Move import MoveButtons
 from Buttons.Upgrade import UpgradeButtons
 from helpers.CombatHelper import Combat
+from helpers.PlayerHelper import PlayerHelper
 from tests.fakes import FakeChannel, FakeInteraction, buttons, player_helper, player_stats, reload
 
 
@@ -102,7 +104,7 @@ def _build_ids(game, player, build="none"):
 
 
 def _build_game(make_game):
-    player = player_stats("dre", color="blue", military_tech=["plc"], ship_stock=[8, 4, 2, 4])
+    player = player_stats("dre", color="blue", military_tech=["plc"], ship_stock=[8, 4, 2, 4], materials=30)
     return make_game({"players": {"1": player},
                       "board": {"101": {"owner": "blue", "sector": 101, "disctile": 0, "player_ships": []}}})
 
@@ -153,6 +155,38 @@ def test_build_records_classes_for_build_somewhere_else(make_game, run):
     assert reload(game).get_player(1)["armadaBuiltClasses"] == ["int"]
 
 
+@pytest.mark.parametrize("separate_system", [False, True])
+@pytest.mark.parametrize("first_builds", [("int", "cru", "drd"), ("orb", "int", "cru")])
+def test_nano_robots_fourth_build_can_repeat_a_class(make_game, run, separate_system, first_builds):
+    game = _build_game(make_game)
+    player = game.get_player(1)
+    game.gamestate["available_techs"] = ["nar"]
+    game.playerResearchTech("1", "nar", "nano")
+    assert player["build_apt"] == 4
+    if "orb" in first_builds:
+        player["nano_tech"].append("orb")
+    if separate_system:
+        player["buildsThisAction"] = 3
+        player["armadaBuiltClasses"] = [ship for ship in first_builds if ship != "orb"]
+        build, cost = "none", 0
+    else:
+        build = ";".join(f"blue-{ship}" for ship in first_builds)
+        cost = sum(PlayerHelper.get_ship_cost(player, ship) for ship in first_builds)
+    interaction = FakeInteraction()
+    view = BuildButtons.buildBuildButtonsView(interaction, build, cost, "101", View(), player, game)
+    button = next(button for button in view.children if button.label.startswith("Interceptor"))
+    run(BuildButtons.buildShip(game, player, interaction, button.custom_id.removeprefix("FCIDblue_")))
+    assert "Total cost so far" in interaction.message.edited["content"]
+    build = "blue-int" if separate_system else f"{build};blue-int"
+    cost += PlayerHelper.get_ship_cost(player, "int")
+    run(BuildButtons.finishSpendForBuild(game, player, FakeInteraction(),
+                                         f"finishSpendForBuild_{build}_101_{30 - cost}_3_2",
+                                         player_helper(game, "blue")))
+    state = reload(game)
+    assert state.get_player(1)["buildsThisAction"] == 4
+    assert state.gamestate["board"]["101"]["player_ships"].count("blue-int") == (1 if separate_system else 2)
+
+
 # ---- Armada Orders: upgrade (shares the Horde Battle Focus checks) ----
 
 def test_upgrade_rejects_a_stale_same_class_upgrade(start_game, run):
@@ -165,6 +199,36 @@ def test_upgrade_rejects_a_stale_same_class_upgrade(start_game, run):
                                      "chooseUpgrade_1_interceptor_ioc_hul_0_dummy",
                                      player_helper(game, "blue")))
     assert any("already used" in str(content) for content, _ in interaction.followup.sent)
+
+
+@pytest.mark.parametrize("faction,can_repeat", [("dre", True), ("hor", False), ("hyd", True)])
+def test_extra_upgrades_keep_each_factions_class_restriction(start_game, run, faction, can_repeat):
+    game, channel = start_game(factions=[faction, "eri"])
+    player = game.get_player(1)
+    game.gamestate["available_techs"] = ["pim"]
+    game.playerResearchTech("1", "pim", "nano")
+    player["battleFocusUsed"] = ["interceptor", "cruiser", "dread"]
+    game.update()
+    run(UpgradeButtons.startUpgrade(game, player, FakeInteraction(channel), False, "dummy", "2"))
+    assert ("FCIDblue_upgradeShip_2_interceptor_dummy" in buttons(channel)) == can_repeat
+    interaction = FakeInteraction(channel)
+    run(UpgradeButtons.upgradeShip(game, player, interaction, "upgradeShip_2_interceptor_dummy",
+                                   player_helper(game, "blue")))
+    if can_repeat:
+        run(UpgradeButtons.chooseUpgrade(game, player, interaction,
+                                         "chooseUpgrade_2_interceptor_ioc_elc_0_dummy",
+                                         player_helper(game, "blue")))
+        assert reload(game).get_player(1)["interceptor_parts"][0] == "elc"
+    else:
+        assert "already upgraded" in interaction.followup.sent[-1][0]
+
+
+def test_a_new_armada_upgrade_action_resets_the_class_limit(start_game, run):
+    game, channel = start_game(factions=["dre", "eri"])
+    player = game.get_player(1)
+    player["battleFocusUsed"] = ["interceptor", "cruiser", "dread"]
+    run(UpgradeButtons.startUpgrade(game, player, FakeInteraction(channel), True, "dummy", "dum"))
+    assert player["battleFocusUsed"] == []
 
 
 # ---- Armada Orders: move ----

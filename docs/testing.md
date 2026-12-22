@@ -53,3 +53,20 @@ Run rules alone with `python -m pytest tests -m 'not render'`, or rendering alon
   is a one-line fix in `fakes.py`, not a reason to skip the test.
 - A fake only records calls; it can't catch real Discord problems (permissions,
   rate limits, message limits, the 3-second timeout).
+
+## Playing the bot from the command line
+
+`python -m dev.play` runs the real handlers on the test fakes, with no Discord, so an agent
+can play a game and dump real renders. Games live in `dev/games/` (ignored by Git), with a
+message log per game.
+
+```sh
+python -m dev.play new --factions swa,hiv,hyd --community --seed 1   # prints the game id
+python -m dev.play show aeb1 2                    # what seat 2 sees: posts, private replies, threads, buttons
+python -m dev.play press aeb1 2 "Explore (1)"     # a button label or custom_id
+python -m dev.play state aeb1
+python -m dev.play img aeb1 board|player 2|tile 201|blueprints 2   # PNGs in dev/games/aeb1/out/
+python -m dev.play stage aeb1 units 102 blue-cru red-int          # also: tile, remove <pos> <colour>-<ship>, player <seat> '<json, tech lists ok>', game '<json>'
+```
+
+Limitation: `stage` only places tiles, adds/removes ships and sets player and game fields; it cannot set tile cubes, harvest state or combat state (edit the game JSON by hand for those).

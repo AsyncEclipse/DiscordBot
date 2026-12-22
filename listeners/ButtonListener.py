@@ -12,6 +12,7 @@ from Buttons.Draft import DraftButtons
 from Buttons.Explore import ExploreButtons
 from Buttons.FactionSheet import FactionSheet
 from Buttons.Harvester import HarvesterButtons
+from Buttons.Hive import HiveButtons
 from Buttons.Influence import InfluenceButtons
 from Buttons.Move import MoveButtons
 from Buttons.Population import PopulationButtons
@@ -44,7 +45,7 @@ ANSWER_BUTTONS = ("selectDiscTile", "exploreDiscoveryTile", "keepDiscForPoints",
                   "offerRelationsTo", "acceptRelationsWith", "declineRelationsWith", "formMinorRelations",
                   "reducePopFor", "addCubeToTrack", "drawReputation", "dontDrawReputation",
                   "ancientsCube", "setupTech", "reservedTile", "carapaceDone", "carapaceMissile",
-                  "wolfPack", "cheapestTech", "shiftPortDone", "phaseModuleDone", "phaseModuleNone", "phaseBombing", "nineLives",
+                  "wolfPack", "cheapestTech", "shiftPortDone", "phaseModuleDone", "phaseModuleNone", "phaseBombing", "nineLives", "gnatsSacrifice",
                   "lyraReroll", "lyraDecline",
                   "preGameOrbital", "midasNeutralPop", "declineSetupTech", "saveDiscoveryPart", "gain3resource",
                   "finishSetupResources", "placeHarvester", "harvesterResource")
@@ -250,6 +251,16 @@ class ButtonListener(commands.Cog):
             return
         if not await PreGameButtons.canResolve(game, interaction, player, customID):
             return
+        if (player.get("hiveLockPending") and customID.startswith((
+                "startBuild", "startMove", "startUpgrade", "startExplore", "startResearch", "startInfluence",
+                "build", "finishBuild", "finishSpendForBuild", "hiveConvert", "hiveHarvest",
+                "moveFrom", "moveThisShip", "moveTo", "upgradeShip", "chooseUpgrade"))):
+            if await HiveButtons.blockPendingLocks(game, interaction, player):
+                return
+        if player.get("hiveSymbiote") and not (customID.startswith("moveTo_")
+                                               and customID.split("_")[4] == "0"):
+            if customID != "showReputation":
+                await MoveButtons.expireSymbiotes(game, player, interaction.channel)
         task_result = False
         # The guard above compares this against the raw custom id, FCID prefix included.
         game.saveLastButtonPressed(interaction.data["custom_id"], pressed_at, interaction.message.id)
@@ -458,6 +469,32 @@ class ButtonListener(commands.Cog):
             await Combat.phaseModuleDone(game, customID, interaction)
         elif customID.startswith("phaseModuleNone"):
             await Combat.phaseModuleDone(game, customID, interaction, True)
+        elif customID.startswith("hiveConvertShip"):
+            await BuildButtons.hiveConvertShip(game, player, interaction, customID, player_helper)
+        elif customID.startswith("hiveConvert"):
+            await BuildButtons.hiveConvert(game, player, interaction, customID)
+        elif customID == "hiveHarvest":
+            await HiveButtons.startHarvest(game, player, interaction)
+        elif customID == "hiveRestartHarvest":
+            await HiveButtons.restartHarvest(game, player, interaction)
+        elif customID.startswith("hiveHarvestSector"):
+            await HiveButtons.harvestSector(game, player, interaction, customID)
+        elif customID.startswith("hiveHarvestDone"):
+            await HiveButtons.finishHarvest(game, player, interaction)
+        elif customID.startswith("hiveMenu"):
+            await HiveButtons.backToMenu(game, player, interaction, customID)
+        elif customID.startswith("hiveSquare"):
+            await HiveButtons.chooseSquare(game, player, interaction, customID)
+        elif customID.startswith("hivePut"):
+            await HiveButtons.put(game, player, interaction, customID)
+        elif customID.startswith("hiveUnlockMenu"):
+            await HiveButtons.unlockMenu(game, player, interaction, customID)
+        elif customID.startswith("hiveUnlock"):
+            await HiveButtons.unlock(game, player, interaction, customID)
+        elif customID.startswith("hiveUpgrade"):
+            await HiveButtons.upgrade(game, player, interaction)
+        elif customID.startswith("hiveLock"):
+            await HiveButtons.lock(game, player, interaction, customID)
         elif customID.startswith("startPopDrop"):
             await PopulationButtons.startPopDrop(game, player, interaction)
         elif customID.startswith("declinePopDrop"):
@@ -567,6 +604,10 @@ class ButtonListener(commands.Cog):
             await Combat.wolfPackChoice(game, customID, interaction)
         elif customID.startswith("rerollDie"):
             await Combat.rerollDie(game, customID, interaction, player, player_helper)
+        elif customID.startswith("gnatsSacrifice_"):
+            await Combat.resolveGnatSacrifice(game, interaction, customID)
+        elif customID.startswith("gnatsAction_"):
+            await TurnButtons.gnatsAction(player, game, interaction, customID, player_helper)
         elif customID.startswith("nineLives_"):
             await Combat.resolveNineLives(game, player_helper, interaction, customID)
         elif customID.startswith("lyraReroll_"):

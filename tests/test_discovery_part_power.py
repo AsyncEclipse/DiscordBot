@@ -34,6 +34,7 @@ def make_player(name="Atlantians"):
         "nano_tech": [],
         "ship_stock": [7, 4, 2, 4],
         "build_apt": 3,
+        "materials": 10, "science": 0, "money": 0, "trade_value": 3,
         "reputation_track": [],
     }
 
@@ -73,3 +74,11 @@ def test_build_labels_and_accumulation_use_adjusted_ship_cost(run):
     run(BuildButtons.buildShip(game, player, interaction, "buildShip_none_0_201_Interceptor"))
 
     assert interaction.message.edited["content"] == "Total cost so far of 4"
+
+
+def test_build_hides_units_the_remaining_resources_cannot_pay_for():
+    player = make_player()
+    player.update(materials=4, science=3)  # 4 materials + 1 traded from science = 5
+    view = BuildButtons.buildBuildButtonsView(None, "int", 3, "201", View(), player, FakeGame())
+    labels = [button.label for button in view.children]
+    assert "Interceptor (3)" not in labels and "Cruiser (5)" not in labels

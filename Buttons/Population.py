@@ -116,7 +116,7 @@ class PopulationButtons:
                 allPlayerTechs = player["military_tech"] + player["grid_tech"] + player["nano_tech"]
                 optionsForPop = ["money", "science", "material"]
                 if "orbital" in typeOfPop:
-                    optionsForPop = ["money", "science"]
+                    optionsForPop = FactionData.orbital_cube_types(player)
                 # a grey Advanced square reached by Technology finds a Way takes any cube type
                 if "adv" in typeOfPop and not PopulationButtons.finds_a_way_gap(player, originalPop):
                     if "met" not in allPlayerTechs:
@@ -130,6 +130,10 @@ class PopulationButtons:
                 for planetT in optionsForPop2:
                     if player[f"{planetT}_pop_cubes"] < 2:
                         optionsForPop.remove(planetT)
+                if not optionsForPop:
+                    await interaction.channel.send(f"{player['player_name']}, you have no cube left that this"
+                                                   " planet accepts.")
+                    return
                 if len(optionsForPop) > 1:
                     view = View()
                     for typeP in optionsForPop:
@@ -145,6 +149,9 @@ class PopulationButtons:
                     typeOfPop = optionsForPop[0]
             else:
                 typeOfPop = buttonID.split("_")[4]
+                if "orbital" in originalPop and typeOfPop not in FactionData.orbital_cube_types(player):
+                    await interaction.channel.send("Your Orbitals only accept gold.")
+                    return
         tech_gap = PopulationButtons.finds_a_way_gap(player, originalPop)
         if not game.add_pop_specific(originalPop, typeOfPop, int(num), tile,
                                      game.get_player_from_color(player["color"]),

@@ -36,7 +36,7 @@ class Ship:
         with open("data/parts.json", "r") as f:
             part_dict = json.load(f)
         for index, part in enumerate(ship_parts):
-            if part == "empty":
+            if part in ("empty", "lck"):
                 continue
             if part == "jud":
                 self.jumpdrive = 1
@@ -133,7 +133,7 @@ class PlayerShip(Ship):
                         and "shp" not in self.ship_parts,  # a shift port may become the cannon
                         self.energy < 0,
                         self.range > 0 and self.ship_type in ["starbase", "orb"]
-                        and not (self.ship_type == "starbase" and FactionData.has(self.player, "harvester"))])
+                        and not (self.ship_type == "starbase" and FactionData.mobile_starbase(self.player))])
 
     def getJumpDrive(self):
         return self.jumpdrive

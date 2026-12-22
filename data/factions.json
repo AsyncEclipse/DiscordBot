@@ -4758,5 +4758,380 @@
                         "mixed",
                         "mixed"
                 ]
+        },
+        "swa": {
+                "name": "The Swarm",
+                "artwork": "swarm",
+                "setup_color": "green",
+                "community": true,
+                "minor_species_build_discounts": false,
+                "abilities": [
+                        "larval_hive",
+                        "swarm_moves",
+                        "kill_em_all",
+                        "gnats"
+                ],
+                "materials": 2,
+                "science": 3,
+                "money": 3,
+                "starting_ships": [
+                        "orb",
+                        "int"
+                ],
+                "home_planet": "258",
+                "owned_tiles": [],
+                "explore_apt": 1,
+                "research_apt": 1,
+                "upgrade_apt": 2,
+                "build_apt": 2,
+                "move_apt": 3,
+                "influence_apt": 2,
+                "trade_value": 3,
+                "influence_discs": 12,
+                "influence_track": [
+                        30,
+                        25,
+                        21,
+                        17,
+                        13,
+                        10,
+                        7,
+                        5,
+                        3,
+                        2,
+                        1,
+                        0,
+                        0
+                ],
+                "explore_action_counters": 0,
+                "research_action_counters": 0,
+                "upgrade_action_counters": 0,
+                "build_action_counters": 0,
+                "move_action_counters": 0,
+                "influence_action_counters": 0,
+                "money_pop_cubes": 12,
+                "material_pop_cubes": 11,
+                "science_pop_cubes": 12,
+                "population_track": [
+                        28,
+                        24,
+                        21,
+                        18,
+                        15,
+                        12,
+                        10,
+                        8,
+                        6,
+                        4,
+                        3,
+                        2,
+                        0
+                ],
+                "reputation_only_slots": [
+                        1,
+                        2,
+                        3
+                ],
+                "cost_orbital": 3,
+                "cost_monolith": 10,
+                "cost_interceptor": 1,
+                "cost_cruiser": 3,
+                "cost_dread": 6,
+                "cost_starbase": 3,
+                "ship_stock": [
+                        11,
+                        6,
+                        3,
+                        6
+                ],
+                "base_interceptor_speed": 0,
+                "base_interceptor_nrg": 4,
+                "base_interceptor_comp": 0,
+                "base_cruiser_speed": 1,
+                "base_cruiser_nrg": 0,
+                "base_cruiser_comp": 0,
+                "base_dread_speed": 0,
+                "base_dread_nrg": 0,
+                "base_dread_comp": 0,
+                "base_starbase_speed": 2,
+                "base_starbase_nrg": 3,
+                "base_starbase_comp": 0,
+                "interceptor_parts": [
+                        "ioc",
+                        "nud"
+                ],
+                "cruiser_parts": [
+                        "elc",
+                        "ioc",
+                        "nus",
+                        "hul",
+                        "nud"
+                ],
+                "dread_parts": [
+                        "elc",
+                        "ioc",
+                        "ioc",
+                        "nus",
+                        "hul",
+                        "hul",
+                        "nud"
+                ],
+                "starbase_parts": [
+                        "elc",
+                        "ioc",
+                        "hul",
+                        "hul"
+                ],
+                "military_tech": [],
+                "grid_tech": [],
+                "nano_tech": [
+                        "orb"
+                ],
+                "ancient_parts": [],
+                "tech_track": [
+                        -8,
+                        -6,
+                        -4,
+                        -3,
+                        -2,
+                        -1,
+                        0,
+                        0
+                ],
+                "blueprint_slots": {
+                        "interceptor": [
+                                [
+                                        1,
+                                        0
+                                ],
+                                [
+                                        1,
+                                        4
+                                ]
+                        ],
+                        "cruiser": [[0, 1], [1, 0], [0, 5], [1, 4], [2, 5]],
+                        "dread": [[0, 1], [1, 0], [2, 0], [0, 5], [1, 4], [2, 4], [3, 5]],
+                        "starbase": [[0, 0], [2, 0], [0, 4], [2, 4]]
+                },
+                "portrait_image": true,
+                "colony_ships": 5,
+                "base_colony_ships": 4,
+                "reputation_track": [
+                        "mixed",
+                        "rep",
+                        "rep",
+                        "rep"
+                ]
+        },
+        "hiv": {
+                "name": "The Hive",
+                "artwork": "hive",
+                "setup_color": "pink",
+                "community": true,
+                "abilities": [
+                        "queen",
+                        "hive_mind",
+                        "symbiotes",
+                        "harvest"
+                ],
+                "starting_ships": [
+                        "sb"
+                ],
+                "materials": 3,
+                "science": 3,
+                "money": 2,
+                "colony_ships": 2,
+                "base_colony_ships": 2,
+                "harvest_colony_ships": 2,
+                "base_harvest_colony_ships": 2,
+                "home_planet": "239",
+                "owned_tiles": [],
+                "explore_apt": 1,
+                "research_apt": 1,
+                "upgrade_apt": 2,
+                "build_apt": 2,
+                "move_apt": 2,
+                "influence_apt": 2,
+                "trade_value": 3,
+                "influence_discs": 12,
+                "influence_track": [
+                        30,
+                        25,
+                        21,
+                        17,
+                        13,
+                        10,
+                        7,
+                        5,
+                        3,
+                        2,
+                        1,
+                        0,
+                        0
+                ],
+                "explore_action_counters": 0,
+                "research_action_counters": 0,
+                "upgrade_action_counters": 0,
+                "build_action_counters": 0,
+                "move_action_counters": 0,
+                "influence_action_counters": 0,
+                "money_pop_cubes": 11,
+                "material_pop_cubes": 11,
+                "science_pop_cubes": 12,
+                "population_track": [
+                        28,
+                        24,
+                        21,
+                        18,
+                        15,
+                        12,
+                        10,
+                        8,
+                        6,
+                        4,
+                        3,
+                        2,
+                        0
+                ],
+                "military_tech": [
+                        "neb"
+                ],
+                "grid_tech": [],
+                "nano_tech": [],
+                "ancient_parts": [],
+                "tech_track": [
+                        -8,
+                        -6,
+                        -4,
+                        -3,
+                        -2,
+                        -1,
+                        0,
+                        0
+                ],
+                "reputation_track": [
+                        "mixed",
+                        "rep",
+                        "rep",
+                        "rep"
+                ],
+                "reputation_only_slots": [
+                        1,
+                        2,
+                        3
+                ],
+                "cost_orbital": 4,
+                "cost_monolith": 10,
+                "cost_interceptor": 3,
+                "cost_cruiser": 6,
+                "cost_dread": 9,
+                "cost_starbase": 10,
+                "ship_stock": [
+                        8,
+                        4,
+                        2,
+                        0
+                ],
+                "base_interceptor_speed": 2,
+                "base_interceptor_nrg": 0,
+                "base_interceptor_comp": 0,
+                "base_cruiser_speed": 1,
+                "base_cruiser_nrg": 0,
+                "base_cruiser_comp": 0,
+                "base_dread_speed": 0,
+                "base_dread_nrg": 0,
+                "base_dread_comp": 0,
+                "base_starbase_speed": 0,
+                "base_starbase_nrg": 0,
+                "base_starbase_comp": 0,
+                "interceptor_parts": [
+                        "ioc",
+                        "nus",
+                        "nud"
+                ],
+                "cruiser_parts": [
+                        "elc",
+                        "ioc",
+                        "empty",
+                        "nus",
+                        "hul",
+                        "nud"
+                ],
+                "dread_parts": [
+                        "elc",
+                        "ioc",
+                        "ioc",
+                        "empty",
+                        "nus",
+                        "hul",
+                        "hul",
+                        "nud"
+                ],
+                "starbase_parts": [
+                        "ioc",
+                        "nud",
+                        "nus",
+                        "empty",
+                        "lck",
+                        "lck",
+                        "lck",
+                        "lck",
+                        "lck"
+                ],
+                "blueprint_slots": {
+                        "interceptor": [
+                                [
+                                        1,
+                                        0
+                                ],
+                                [
+                                        0,
+                                        2
+                                ],
+                                [
+                                        2,
+                                        2
+                                ]
+                        ],
+                        "starbase": [
+                                [
+                                        1,
+                                        0
+                                ],
+                                [
+                                        0,
+                                        2
+                                ],
+                                [
+                                        0,
+                                        6
+                                ],
+                                [
+                                        1,
+                                        4
+                                ],
+                                [
+                                        2,
+                                        0
+                                ],
+                                [
+                                        2,
+                                        4
+                                ],
+                                [
+                                        3,
+                                        -2
+                                ],
+                                [
+                                        3,
+                                        2
+                                ],
+                                [
+                                        3,
+                                        6
+                                ]
+                        ]
+                },
+                "portrait_image": true
         }
 }
