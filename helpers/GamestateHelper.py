@@ -916,10 +916,15 @@ class GamestateHelper:
             if found:
                 if not graveYard:
                     if "neutral" not in i and "orbital" not in i and "disc" not in i:
-                        if  self.gamestate["players"][playerID][i.replace("adv", "") + "_cubes"] < 13:
-                            self.gamestate["players"][playerID][i.replace("adv", "") + "_cubes"] += 1
+                        track = i.replace("adv", "") + "_cubes"
+                        if self.gamestate["players"][playerID][track] < 13:
+                            self.gamestate["players"][playerID][track] += 1
+                        else:
+                            neutralPop += 1  # its track is full, so the owner picks another track
                     else:
-                        if "neutral" not in i and "disc" not in i:
+                        player = self.gamestate["players"][playerID]
+                        if ("neutral" not in i and "disc" not in i
+                                and min(player["money_pop_cubes"], player["science_pop_cubes"]) < 13):
                             orbitalPop += 1
                         else:
                             neutralPop += 1
@@ -999,7 +1004,7 @@ class GamestateHelper:
                 view = View()
                 planetTypes = ["money", "science"]
                 for planetT in planetTypes:
-                    if p1.stats[f"{planetT}_pop_cubes"] < 12:
+                    if p1.stats[f"{planetT}_pop_cubes"] < 13:
                         view.add_item(Button(label=planetT.capitalize(), style=discord.ButtonStyle.blurple,
                                              custom_id=f"FCID{p1.stats['color']}_addCubeToTrack_"+planetT))
                 await interaction.channel.send(f"{p1.stats['player_name']} An orbital cube was found in your graveyard,"
