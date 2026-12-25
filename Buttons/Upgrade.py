@@ -357,7 +357,9 @@ class UpgradeButtons:
         view = View()
         used = set(player_helper.stats.get("battleFocusUsed", []))
         free_editor = discTileUpgrade == "free" and not cog_free
-        if actions > 0 and not player.get("passed") and (discTileUpgrade != "free" or free_editor):
+        # a passed player's Reaction is one activation, which a free removal does not use up
+        if (actions > 0 and (not player.get("passed") or isFreeRemoval)
+                and (discTileUpgrade != "free" or free_editor)):
             for ship2 in game.getShipsWithParts(player):
                 if (FactionData.has(player, "battle_focus") and not free_editor
                         and PlayerHelper.blueprint_key(ship2) in used):

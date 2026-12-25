@@ -19,6 +19,9 @@ class InfluenceButtons:
     def areTwoTilesAdjacent(game: GamestateHelper, tile1, tile2, configs, wormholeGen: bool):
         def is_adjacent(tile_a, tile_b):
             board = game.gamestate["board"]
+            # also covers the "x" off-map placeholder in the adjacency files
+            if tile_a not in board:
+                return False
             if "adjacent" in board.get(tile_a, {}):
                 # Nebula Subsector: every edge is a wormhole
                 if tile_b in board[tile_a].get("nebula_internal", []):
@@ -224,9 +227,9 @@ class InfluenceButtons:
         await interaction.channel.send(f"{p1['player_name']} is using their turn to influence.")
         view.add_item(Button(label="Remove Influence", style=discord.ButtonStyle.red,
                              custom_id=f"FCID{p1['color']}_removeInfluenceStart"))
-        if len(InfluenceButtons.getTilesToInfluence(game, p1)) > 0:
-            view.add_item(Button(label="Add  Influence", style=discord.ButtonStyle.green,
-                                 custom_id=f"FCID{p1['color']}_addInfluenceStart"))
+        # always offered: removing a disc during the action can make a sector eligible
+        view.add_item(Button(label="Add  Influence", style=discord.ButtonStyle.green,
+                             custom_id=f"FCID{p1['color']}_addInfluenceStart"))
         colony_ships = FactionData.of(p1).get("influence_colony_ships", 2)
         view.add_item(Button(label=f"Refresh {colony_ships} Colony Ship{'s' if colony_ships > 1 else ''}",
                              style=discord.ButtonStyle.blurple,
@@ -249,14 +252,16 @@ class InfluenceButtons:
     async def addInfluenceStart(game: GamestateHelper, p1, interaction: discord.Interaction):
         view = View()
         tiles = InfluenceButtons.getTilesToInfluence(game, p1)
+        if not tiles:
+            await interaction.channel.send(f"{p1['player_name']}, there is no sector you can influence right now.")
+            return
         for tile in tiles:
             view.add_item(Button(label=tile, style=discord.ButtonStyle.blurple,
                                  custom_id=f"FCID{p1['color']}_addInfluenceFinish_" + tile))
         await interaction.channel.send(f"{p1['player_name']} choose the tile you would like to influence", view=view)
         drawing = DrawHelper(game.gamestate)
-        if len(tiles) > 0:
-            asyncio.create_task(interaction.followup.send(file=await asyncio.to_thread(drawing.mergeLocationsFile,
-                                                                                       tiles), ephemeral=True))
+        asyncio.create_task(interaction.followup.send(file=await asyncio.to_thread(drawing.mergeLocationsFile,
+                                                                                   tiles), ephemeral=True))
 
     @staticmethod
     async def addInfluenceFinish(game: GamestateHelper, p1, interaction: discord.Interaction, buttonID: str):

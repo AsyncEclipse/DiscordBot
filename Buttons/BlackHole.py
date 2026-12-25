@@ -68,7 +68,9 @@ class BlackHoleButtons:
                     for index, adjTile in enumerate(configs.get(tile)[0].split(",")):
                         tile_orientation_index = (index + int(game.gamestate["board"][tile]["orientation"]) // 60) % 6
                         if tile_orientation_index in game.gamestate["board"][tile]["wormholes"]:
-                            if adjTile not in game.gamestate["board"] or "back" in game.gamestate["board"][adjTile]["sector"]:
+                            # a position missing from the map file is off the board, not unexplored
+                            if adjTile in configs and (adjTile not in game.gamestate["board"]
+                                                       or "back" in game.gamestate["board"][adjTile]["sector"]):
                                 target = tile
                                 if "nebula_internal" in game.gamestate["board"][tile]:
                                     target = game.nebula_subsector_for_edge(tile, index)
