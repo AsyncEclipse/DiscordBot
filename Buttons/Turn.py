@@ -767,6 +767,7 @@ class TurnButtons:
         player_helper.stats.pop("influenceActionActive", None)
         player_helper.stats.pop("influenceActionUsed", None)
         player_helper.stats.pop("influenceActionReturned", None)
+        player_helper.stats.pop("influenceActionSectors", None)
         player_helper.stats.pop("influenceColonyShipsRefreshed", None)
         if FactionData.has(player, "phase_technology"):
             player_helper.stats.pop("phaseBuildsThisAction", None)

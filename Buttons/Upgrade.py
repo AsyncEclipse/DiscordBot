@@ -413,7 +413,9 @@ class UpgradeButtons:
         view = View()
         used = set(player_helper.stats.get("battleFocusUsed", []))
         free_editor = discTileUpgrade == "free" and not cog_free
-        if actions > 0 and not player.get("passed") and (discTileUpgrade != "free" or free_editor):
+        # a passed player's Reaction is one activation, which a free removal does not use up
+        if (actions > 0 and (not player.get("passed") or isFreeRemoval)
+                and (discTileUpgrade != "free" or free_editor)):
             for ship2 in game.getShipsWithParts(player):
                 if hive_free and ship2 != "starbase":
                     continue
@@ -425,7 +427,7 @@ class UpgradeButtons:
                                      custom_id=(f"FCID{player['color']}_upgradeShip_"
                                                 f"{actions}_{ship2}_{discTileUpgrade}")))
         if FactionData.has(player, "adaptive_transformation") and actions > 0 \
-                and discTileUpgrade == "dummy":
+                and discTileUpgrade == "dummy" and (not player.get("passed") or isFreeRemoval):
             view.add_item(Button(label="Adaptive Transformation", style=discord.ButtonStyle.green,
                                  custom_id=f"FCID{player['color']}_adaptiveStart_{actions}_{discTileUpgrade}"))
         if discTileUpgrade == "phase":
@@ -588,6 +590,8 @@ class UpgradeButtons:
             actions -= 1
             if actions == FactionData.action_apt(player, "upgrade") - 1:
                 player_helper.spend_influence_on_action("upgrade")
+            if player.get("passed"):
+                actions = 0  # a Reaction is a single activation
         player_helper.specifyDetailsOfAction(
             f"Adaptive Transformation: {source_count} {source} -> {target_count} {target} in {pos}.")
         player_helper.stats["adaptiveUndo"] = {"stats": undo, "pos": pos, "removed": removed,

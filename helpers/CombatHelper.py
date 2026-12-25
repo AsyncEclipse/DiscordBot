@@ -2329,6 +2329,7 @@ class Combat:
         player = game.getPlayerObjectFromColor(roller)
         player_helper = PlayerHelper(game.get_player_from_color(roller), player)
         if player_helper.adjust_colony_ships(1) is False:
+            game.update()
             await interaction.channel.send(
                 f"{interaction.user.mention}, you have no colony ships left to reroll with.")
             await interaction.message.edit(view=None)
@@ -2384,6 +2385,7 @@ class Combat:
         if tile.get("lyraRerollPending", {}).pop(str(token), None) is None:
             await interaction.followup.send("That Lyra reroll was already resolved.", ephemeral=True)
             return
+        game.update()
         await interaction.channel.send("The reroll was declined.")
         await interaction.message.edit(view=None)
         await Combat.continueAfterLyraReroll(game, interaction, pos,

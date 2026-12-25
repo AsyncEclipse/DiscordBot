@@ -19,6 +19,9 @@ class InfluenceButtons:
     def areTwoTilesAdjacent(game: GamestateHelper, tile1, tile2, configs, wormholeGen: bool):
         def is_adjacent(tile_a, tile_b):
             board = game.gamestate["board"]
+            # also covers the "x" off-map placeholder in the adjacency files
+            if tile_a not in board:
+                return False
             if "adjacent" in board.get(tile_a, {}):
                 # Nebula Subsector: every edge is a wormhole
                 if tile_b in board[tile_a].get("nebula_internal", []):
@@ -224,9 +227,9 @@ class InfluenceButtons:
         await interaction.channel.send(f"{p1['player_name']} is using their turn to influence.")
         view.add_item(Button(label="Remove Influence", style=discord.ButtonStyle.red,
                              custom_id=f"FCID{p1['color']}_removeInfluenceStart"))
-        if len(InfluenceButtons.getTilesToInfluence(game, p1)) > 0:
-            view.add_item(Button(label="Add  Influence", style=discord.ButtonStyle.green,
-                                 custom_id=f"FCID{p1['color']}_addInfluenceStart"))
+        # always offered: removing a disc during the action can make a sector eligible
+        view.add_item(Button(label="Add  Influence", style=discord.ButtonStyle.green,
+                             custom_id=f"FCID{p1['color']}_addInfluenceStart"))
         colony_ships = FactionData.of(p1).get("influence_colony_ships", 2)
         view.add_item(Button(label=f"Refresh {colony_ships} Colony Ship{'s' if colony_ships > 1 else ''}",
                              style=discord.ButtonStyle.blurple,
@@ -249,14 +252,16 @@ class InfluenceButtons:
     async def addInfluenceStart(game: GamestateHelper, p1, interaction: discord.Interaction):
         view = View()
         tiles = InfluenceButtons.getTilesToInfluence(game, p1)
+        if not tiles:
+            await interaction.channel.send(f"{p1['player_name']}, there is no sector you can influence right now.")
+            return
         for tile in tiles:
             view.add_item(Button(label=tile, style=discord.ButtonStyle.blurple,
                                  custom_id=f"FCID{p1['color']}_addInfluenceFinish_" + tile))
         await interaction.channel.send(f"{p1['player_name']} choose the tile you would like to influence", view=view)
         drawing = DrawHelper(game.gamestate)
-        if len(tiles) > 0:
-            asyncio.create_task(interaction.followup.send(file=await asyncio.to_thread(drawing.mergeLocationsFile,
-                                                                                       tiles), ephemeral=True))
+        asyncio.create_task(interaction.followup.send(file=await asyncio.to_thread(drawing.mergeLocationsFile,
+                                                                                   tiles), ephemeral=True))
 
     @staticmethod
     async def addInfluenceFinish(game: GamestateHelper, p1, interaction: discord.Interaction, buttonID: str):
@@ -266,6 +271,10 @@ class InfluenceButtons:
                 and p1.get("influenceActionUsed", 0) >= FactionData.action_apt(p1, "influence", 2)
                 and not p1.get("influenceActionReturned", 0)):
             await interaction.channel.send(f"{p1['player_name']} has no Influence Activations left this action.")
+            return
+        if p1.get("influenceActionActive") and tileLoc in p1.get("influenceActionSectors", []):
+            await interaction.channel.send(f"{p1['player_name']} already used an Influence Activation in {tileLoc}"
+                                           " this action.")
             return
         offer = game.gamestate.get("influenceOffers", {}).get(tileLoc)
         if offer is not None and p1["color"] not in offer["colors"]:
@@ -284,6 +293,7 @@ class InfluenceButtons:
         game.gamestate.get("influenceOffers", {}).pop(tileLoc, None)
         game.add_control(p1["color"], tileLoc)
         if p1.get("influenceActionActive"):
+            p1.setdefault("influenceActionSectors", []).append(tileLoc)
             if p1.get("influenceActionReturned", 0):
                 p1["influenceActionReturned"] -= 1
             else:
@@ -321,6 +331,7 @@ class InfluenceButtons:
         player_helper.stats.pop("influenceActionActive", None)
         player_helper.stats.pop("influenceActionUsed", None)
         player_helper.stats.pop("influenceActionReturned", None)
+        player_helper.stats.pop("influenceActionSectors", None)
         player_helper.stats.pop("influenceColonyShipsRefreshed", None)
         player_helper.spend_influence_on_action("influence")
         game.update_player(player_helper)
@@ -349,6 +360,11 @@ class InfluenceButtons:
                 and player.get("influenceActionUsed", 0) >= FactionData.action_apt(player, "influence", 2)):
             await interaction.channel.send(f"{player['player_name']} has no Influence Activations left this action.")
             return
+        if (player is not None and delete and player.get("influenceActionActive")
+                and tileLoc in player.get("influenceActionSectors", [])):
+            await interaction.channel.send(f"{player['player_name']} already used an Influence Activation in"
+                                           f" {tileLoc} this action.")
+            return
         owner = game.gamestate["board"][tileLoc]["owner"]
         if owner == 0:
             await interaction.channel.send(f"No owner found of {tileLoc}.")
@@ -374,6 +390,7 @@ class InfluenceButtons:
         if player is not None and delete and player.get("influenceActionActive"):
             player["influenceActionUsed"] = player.get("influenceActionUsed", 0) + 1
             player["influenceActionReturned"] = player.get("influenceActionReturned", 0) + 1
+            player.setdefault("influenceActionSectors", []).append(tileLoc)
             game.update()
         await interaction.channel.send(f"{p1['player_name']} lost control of {tileLoc}.")
         if soulCaptured:
