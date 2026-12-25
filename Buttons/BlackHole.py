@@ -1,6 +1,7 @@
 import discord
 from helpers.GamestateHelper import GamestateHelper
 from helpers.PlayerHelper import PlayerHelper
+from helpers import Hive
 from discord.ui import View, Button
 from jproperties import Properties
 
@@ -102,6 +103,8 @@ class BlackHoleButtons:
         from Buttons.DiplomaticRelations import DiplomaticRelationsButtons
         destination = tile
         with game.batch_save():
+            if Hive.has_queen(player) and ship == f"{player['color']}-sb":
+                player["ship_stock"][3] = 1  # add_units takes the reserved Queen back out of stock
             game.add_units([ship], destination)
             game.fixshipsOrder(destination)
             if amount:

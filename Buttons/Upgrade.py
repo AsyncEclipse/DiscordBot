@@ -3,13 +3,23 @@ import copy
 import json
 import logging
 import discord
-from helpers import FactionData
+from helpers import FactionData, Hive
 from helpers.EmojiHelper import Emoji
 from helpers.GamestateHelper import GamestateHelper
 from helpers.PlayerHelper import DISCOVERY_PART_IDS, PlayerHelper
 from helpers.DrawHelper import DrawHelper
 from discord.ui import View, Button
 from helpers.ShipHelper import PlayerShip
+
+
+def one_per_class(player):
+    """Battle Focus lasts the whole action; Armada Orders restricts only the first three upgrades."""
+    return (FactionData.has(player, "battle_focus")
+            or (FactionData.has(player, "armada_orders") and len(player.get("battleFocusUsed", [])) < 3))
+
+
+def one_per_class_label(player):
+    return "Armada Orders" if FactionData.has(player, "armada_orders") else "Battle Focus"
 
 
 # (source, target) -> (ships spent, ships gained, materials gained)
@@ -33,6 +43,11 @@ class UpgradeButtons:
                                  custom_id=f"FCID{player['color']}_infiniteUpgrade_{return_to}"))
 
     @staticmethod
+    def gnats_refuse(player, ship, part_data):
+        """Gnats: an Interceptor cannot take an upgrade that includes hull."""
+        return FactionData.has(player, "gnats") and ship == "interceptor" and part_data.get("hull", 0) > 0
+
+    @staticmethod
     def is_drive(part):
         with open("data/parts.json", "r") as f:
             return json.load(f).get(part, {}).get("range", 0) > 0
@@ -50,7 +65,7 @@ class UpgradeButtons:
         for ship in game.getShipsWithParts(player):
             if (f"{player['color']}-{game.getShipShortName(ship)}" in tile.get("player_ships", [])
                     and not installed.get(ship, {}).get("install")):
-                view.add_item(Button(label=ship.capitalize(), style=discord.ButtonStyle.blurple,
+                view.add_item(Button(label=Hive.ship_label(player, ship).capitalize(), style=discord.ButtonStyle.blurple,
                                      custom_id=f"FCID{player['color']}_technoMagic_{pos}_{ship}"))
         for ship, record in installed.items():
             if record.get("install"):
@@ -100,17 +115,22 @@ class UpgradeButtons:
             actions = "1"
         if action != "dum":
             actions = action
-        if button and FactionData.has(player, "battle_focus"):
+        if button and (one_per_class(player) or FactionData.has(player, "armada_orders")):
             player["battleFocusUsed"] = []
             game.update_player(PlayerHelper(game.get_player_from_color(player["color"]), player))
         used = set(player.get("battleFocusUsed", []))
         for ship in game.getShipsWithParts(player):
-            if (FactionData.has(player, "battle_focus") and discTileUpgrade != "free"
+            if (one_per_class(player) and discTileUpgrade != "free"
                     and PlayerHelper.blueprint_key(game.getShipShortName(ship)) in used):
                 continue
+            if discTileUpgrade == "hiveq" and ship != "starbase":
+                continue  # Harvest grants an Upgrade activation for the Queen only
             shipEmoji = Emoji.getEmojiByName(player['color'] + game.getShipShortName(ship))
-            view.add_item(Button(label=ship.capitalize(), emoji=shipEmoji, style=discord.ButtonStyle.blurple,
+            view.add_item(Button(label=Hive.ship_label(player, ship).capitalize(), emoji=shipEmoji, style=discord.ButtonStyle.blurple,
                                  custom_id=f"FCID{player['color']}_upgradeShip_{actions}_{ship}_{discTileUpgrade}"))
+        if discTileUpgrade == "hiveq":
+            view.add_item(Button(label="Restart Harvest", style=discord.ButtonStyle.red,
+                                 custom_id=f"FCID{player['color']}_hiveRestartHarvest"))
         if (discTileUpgrade in ("dummy", "free") and int(actions) > 0
                 and FactionData.has(player, "adaptive_transformation")):
             view.add_item(Button(label="Adaptive Transformation", style=discord.ButtonStyle.green,
@@ -130,17 +150,17 @@ class UpgradeButtons:
                                  custom_id=f"FCID{player['color']}_saveDiscoveryPart"))
         if button:
             await interaction.message.delete()
-            if discTileUpgrade == "dummy":
-                view.add_item(Button(label="Restart Turn", style=discord.ButtonStyle.gray,
-                                     custom_id=f"FCID{player['color']}_restartTurn"))
-                if actions == str(FactionData.action_apt(player, "upgrade")):
-                    await interaction.channel.send(f"{player['player_name']} is using their turn to upgrade")
+            if discTileUpgrade == "dummy" and actions == str(FactionData.action_apt(player, "upgrade")):
+                await interaction.channel.send(f"{player['player_name']} is using their turn to upgrade")
+        if discTileUpgrade == "dummy":  # also after Choose Different Ship, which re-enters with button=False
+            view.add_item(Button(label="Restart Turn", style=discord.ButtonStyle.gray,
+                                 custom_id=f"FCID{player['color']}_restartTurn"))
 
         message = f"{interaction.user.mention}, choose which ship you would like to upgrade."
         if player.get("infiniteUpgradeReturn") is not None:
             message += " Infinite Possibilities: one free Upgrade activation, then return to Build/Move if any remain."
-        if FactionData.has(player, "battle_focus") and discTileUpgrade == "dummy":
-            message += f" Battle Focus: {actions} Upgrade activations left; each must use a different ship class."
+        if one_per_class(player) and discTileUpgrade == "dummy":
+            message += f" {one_per_class_label(player)}: {actions} Upgrade activations left; each must use a different ship class."
         await interaction.channel.send(message, view=view)
 
     @staticmethod
@@ -174,13 +194,19 @@ class UpgradeButtons:
         discTileUpgrade = customID.split("_")[3]
         # set by the part menu's Undo, so the parts image is not sent twice
         partsShown = "_partsShown" if customID.endswith("_partsShown") else ""
-        if (FactionData.has(player, "battle_focus") and discTileUpgrade != "free"
+        if (one_per_class(player) and discTileUpgrade != "free"
                 and PlayerHelper.blueprint_key(ship) in player.get("battleFocusUsed", [])):
-            await interaction.followup.send("Battle Focus: you already upgraded that ship class this action.",
+            await interaction.followup.send(f"{one_per_class_label(player)}: you already upgraded that ship class this action.",
                                             ephemeral=True)
             return
+        if discTileUpgrade == "hiveq" and (ship != "starbase" or not player.get("hiveUpgradeAvailable")):
+            await interaction.followup.send("That Queen upgrade is not available.", ephemeral=True)
+            return
+        before = Hive.harvest_player_state(player) if discTileUpgrade == "hiveq" else None
         player_helper.renameOldExileParts(ship)
         player_helper.setOldShipParts(ship)
+        if before is not None:
+            Hive.record_harvest_changes(player, before)
         game.update_player(player_helper)
         if discTileUpgrade == "mus":
             return await UpgradeButtons.chooseUpgrade(game, player, interaction,
@@ -189,12 +215,13 @@ class UpgradeButtons:
             part_stats = json.load(f)
         phase_slots = PlayerHelper.get_phase_module_slots(player, ship)
         for index,i in enumerate(player[f"{ship}_parts"]):
-            if i == "mus" or index in phase_slots:
+            if i in ("mus", "shp", "lck") or index in phase_slots:
                 continue
             oldPart = player_helper.stats[f"old_{ship}_parts"][index]
             lab = part_stats[i]["name"]
             if oldPart != i:
-                lab += " (Loc: "+str(index)+")"
+                # say what removing it would reveal, instead of an opaque slot number
+                lab += f" → {part_stats.get(oldPart, {}).get('name', oldPart)}"
             part_details = part_stats.get(i)
             partName = part_details["name"].lower().replace(" ", "_") if part_details else i
             view.add_item(Button(label=lab, style=discord.ButtonStyle.red,
@@ -208,11 +235,14 @@ class UpgradeButtons:
             view.add_item(Button(label="Choose Different Ship", style=discord.ButtonStyle.gray,
                                  custom_id=(f"FCID{player['color']}_chooseDifferentShip_"
                                             f"{actions}_{discTileUpgrade}")))
+            if discTileUpgrade == "hiveq":
+                view.add_item(Button(label="Restart Harvest", style=discord.ButtonStyle.red,
+                                     custom_id=f"FCID{player['color']}_hiveRestartHarvest"))
         if discTileUpgrade in DISCOVERY_PART_IDS:
             view.add_item(Button(label="Save For Future Upgrade Action", style=discord.ButtonStyle.red,
                                  custom_id=f"FCID{player['color']}_saveDiscoveryPart"))
         await UpgradeButtons.showMenu(interaction, f"{interaction.user.mention}, "
-                                                   f"pick which part of your {ship} to replace or remove.", view)
+                                                   f"pick which part of your {Hive.ship_label(player, ship)} to replace or remove.", view)
 
     @staticmethod
     async def selectOldPart(game: GamestateHelper, player, interaction: discord.Interaction,
@@ -226,7 +256,13 @@ class UpgradeButtons:
         if int(indexOfOldPart) in PlayerHelper.get_phase_module_slots(player, ship):
             await interaction.followup.send("The Phase Module is built in and cannot be replaced.", ephemeral=True)
             return
-        if discTileUpgrade not in ("dummy", "free", "phase") and not discTileUpgrade.startswith("tm"):
+        if player[f"{ship}_parts"][int(indexOfOldPart)] == "shp":
+            await interaction.followup.send("The Shift Port is built in and cannot be replaced.", ephemeral=True)
+            return
+        if oldPart == "lck":
+            await interaction.followup.send("That Queen slot is Locked.", ephemeral=True)
+            return
+        if discTileUpgrade not in ("dummy", "free", "phase", "hiveq") and not discTileUpgrade.startswith("tm"):
             return await UpgradeButtons.chooseUpgrade(game, player, interaction,
                                                       customID + "_" + discTileUpgrade, player_helper)
 
@@ -249,15 +285,23 @@ class UpgradeButtons:
         drawing = DrawHelper(game.gamestate)
         with open("data/parts.json", "r") as f:
             part_stats = json.load(f)
+        available_parts = {part for part in available_parts
+                           if not UpgradeButtons.gnats_refuse(player, ship, part_stats.get(part, {}))}
 
         view.add_item(Button(label="Undo", style=discord.ButtonStyle.red,
                              custom_id=f"FCID{player['color']}_upgradeShip_{actions}_{ship}_{discTileUpgrade}_partsShown"))
+        base_part = player_helper.stats[f"old_{ship}_parts"][int(indexOfOldPart)]
         for i in available_parts:
             part_details = part_stats.get(i)
             partName = part_details["name"].lower().replace(" ", "_") if part_details else i
             if len(view.children) >= 25:
                 break
-            view.add_item(Button(label=part_stats[i]["name"], style=discord.ButtonStyle.blurple,
+            label = part_stats[i]["name"]
+            if i == "empty" and base_part != oldPart:
+                restored = ("the empty slot" if base_part == "empty"
+                            else part_stats.get(base_part, {}).get("name", base_part))
+                label += f" (restores {restored})"
+            view.add_item(Button(label=label, style=discord.ButtonStyle.blurple,
                                  custom_id=(f"FCID{player['color']}_chooseUpgrade_{actions}_{ship}_"
                                             f"{oldPart}_{i}_{indexOfOldPart}_{discTileUpgrade}"),
                                  emoji=Emoji.getEmojiByName(partName)))
@@ -267,7 +311,7 @@ class UpgradeButtons:
         removal_note = "" if discTileUpgrade.startswith("tm") or spine_slot \
             else " Selecting 'Empty' removes an installed tile for free, revealing the printed blueprint part."
         await UpgradeButtons.showMenu(interaction, f"{interaction.user.mention}, replace "
-                                      f"{part_stats[oldPart]['name']} on your {ship} with which part?"
+                                      f"{part_stats[oldPart]['name']} on your {Hive.ship_label(player, ship)} with which part?"
                                       f"{removal_note}{slot_note}", view)
         if customID.endswith("_partsShown"):
             return
@@ -289,12 +333,19 @@ class UpgradeButtons:
         if cog_free and not player.get("infiniteUpgradeAvailable"):
             await interaction.followup.send("That free upgrade activation was already used.", ephemeral=True)
             return
+        hive_free = discTileUpgrade == "hiveq"
+        if oldPart == "lck" or (hive_free and (ship != "starbase" or not player.get("hiveUpgradeAvailable"))):
+            await interaction.followup.send("That Queen upgrade is not available.", ephemeral=True)
+            return
         if UpgradeButtons.must_keep_drive(player, ship, oldPart) and (
                 newPart == "empty" or not UpgradeButtons.is_drive(newPart)):
             await interaction.followup.send("A Harvester must keep a Drive in this slot.", ephemeral=True)
             return
         with open("data/parts.json", "r") as f:
             part_stats = json.load(f)
+        if UpgradeButtons.gnats_refuse(player, ship, part_stats.get(newPart, {})):
+            await interaction.followup.send("Gnats cannot equip any upgrade that includes hull.", ephemeral=True)
+            return
         index = 0
         if newPart != "mus":
             index = int(indexOfOldPart)
@@ -311,7 +362,7 @@ class UpgradeButtons:
                 await interaction.followup.send("That is the printed blueprint part; there is no installed tile to remove.",
                                                 ephemeral=True)
                 return False
-        if (FactionData.has(player, "battle_focus") and discTileUpgrade == "dummy"
+        if (one_per_class(player) and discTileUpgrade == "dummy"
                 and PlayerHelper.blueprint_key(ship) in player.get("battleFocusUsed", [])):
             await interaction.followup.send("That ship class already used this action's upgrade.", ephemeral=True)
             return
@@ -331,26 +382,31 @@ class UpgradeButtons:
             actions -= 1
             if actions == FactionData.action_apt(player, "upgrade") - 1 and discTileUpgrade == "dummy":
                 player_helper.spend_influence_on_action("upgrade")
-            if FactionData.has(player, "battle_focus") and discTileUpgrade == "dummy":
+            if one_per_class(player) and discTileUpgrade == "dummy":
                 used = player_helper.stats.setdefault("battleFocusUsed", [])
                 key = PlayerHelper.blueprint_key(ship)
                 if key not in used:
                     used.append(key)
         if newPart in DISCOVERY_PART_IDS and newPart in player_helper.stats["ancient_parts"]:
             player_helper.stats["ancient_parts"].remove(newPart)
+        before = Hive.harvest_player_state(undo) if hive_free else None
         oldName = "Nothing" if newPart == "mus" else part_stats[oldPart]['name']
         player_helper.stats[f"{ship}_parts"] = newParts
         if player_helper.stats.get("researchUpgrade") == discTileUpgrade:
             player_helper.stats.pop("researchUpgrade", None)
         if cog_free and not isFreeRemoval:
             player_helper.stats["infiniteUpgradeAvailable"] = False
+        if hive_free and not isFreeRemoval:
+            player_helper.stats["hiveUpgradeAvailable"] = False
         if discTileUpgrade.startswith("tm"):
             pos = discTileUpgrade[2:]
             game.gamestate["board"][pos]["tmParts"][player["color"]][ship]["install"] = (index, oldPart, newPart)
         if not discTileUpgrade.startswith("tm"):
             player_helper.stats["upgradeUndo"] = undo
         player_helper.specifyDetailsOfAction(f"Replaced {oldName} with {part_stats[newPart]['name']}"
-                                             f" on their {ship.capitalize()}.")
+                                             f" on their {Hive.ship_label(player, ship).capitalize()}.")
+        if before is not None:
+            Hive.record_harvest_changes(player, before)
         game.update_player(player_helper)
         drawing = DrawHelper(game.gamestate)
         image = await asyncio.to_thread(drawing.player_area, player_helper.stats)
@@ -361,11 +417,13 @@ class UpgradeButtons:
         if (actions > 0 and (not player.get("passed") or isFreeRemoval)
                 and (discTileUpgrade != "free" or free_editor)):
             for ship2 in game.getShipsWithParts(player):
-                if (FactionData.has(player, "battle_focus") and not free_editor
+                if hive_free and ship2 != "starbase":
+                    continue
+                if (one_per_class(player) and not free_editor
                         and PlayerHelper.blueprint_key(ship2) in used):
                     continue
                 shipEmoji = Emoji.getEmojiByName(player['color'] + game.getShipShortName(ship2))
-                view.add_item(Button(label=ship2.capitalize(), emoji=shipEmoji, style=discord.ButtonStyle.blurple,
+                view.add_item(Button(label=Hive.ship_label(player, ship2).capitalize(), emoji=shipEmoji, style=discord.ButtonStyle.blurple,
                                      custom_id=(f"FCID{player['color']}_upgradeShip_"
                                                 f"{actions}_{ship2}_{discTileUpgrade}")))
         if FactionData.has(player, "adaptive_transformation") and actions > 0 \
@@ -379,7 +437,12 @@ class UpgradeButtons:
             if player_helper.stats.get("phaseBuildsThisAction", 0) < build_apt:
                 view.add_item(Button(label="Build Activation", style=discord.ButtonStyle.green,
                                      custom_id=f"FCID{player['color']}_phaseTechResume"))
-        if discTileUpgrade == "free":
+        if hive_free:
+            view.add_item(Button(label="Restart Harvest", style=discord.ButtonStyle.red,
+                                 custom_id=f"FCID{player['color']}_hiveRestartHarvest"))
+            view.add_item(Button(label="Done", style=discord.ButtonStyle.red,
+                                 custom_id=f"FCID{player['color']}_deleteMsg"))
+        elif discTileUpgrade == "free":
             if cog_free:
                 view.add_item(Button(label="Finish Upgrade", style=discord.ButtonStyle.red,
                                      custom_id=f"FCID{player['color']}_finishInfiniteUpgrade"))
@@ -398,18 +461,21 @@ class UpgradeButtons:
                 logging.getLogger(__name__).warning("Upgrade saved, but Discord could not delete its old menu",
                                                     exc_info=True)
         await interaction.channel.send(f"{player['player_name']} replaced {oldName} with {part_stats[newPart]['name']}"
-                                       f" on their {ship.capitalize()} which now looks like this:",
+                                       f" on their {Hive.ship_label(player, ship).capitalize()} which now looks like this:",
                                        file=await asyncio.to_thread(drawing.show_player_ship,
                                                                     image, ship, player_helper.stats["name"]))
-        if discTileUpgrade == "free" and cog_free:
+        if hive_free:
+            await interaction.channel.send(f"{player['player_name']}, the Queen's Harvest upgrade is complete"
+                                           " (Undo it if you pressed the wrong part).", view=view)
+        elif discTileUpgrade == "free" and cog_free:
             await interaction.channel.send(f"{player['player_name']}, Infinite Possibilities: the free upgrade is complete.",
                                            view=view)
         elif discTileUpgrade == "free":
             await interaction.channel.send(f"{player['player_name']}, choose which ship you would like to upgrade "
                                            "or finish your action.", view=view)
         elif discTileUpgrade == "dummy":
-            focus = (f" Battle Focus: {actions} Upgrade activations left; used classes: {', '.join(sorted(used)) or 'none'}."
-                     if FactionData.has(player, "battle_focus") else "")
+            focus = (f" {one_per_class_label(player)}: {actions} Upgrade activations left; used classes: {', '.join(sorted(used)) or 'none'}."
+                     if one_per_class(player) else "")
             await interaction.channel.send(f"{player['player_name']}, choose which ship you would like to upgrade "
                                            f"or finish your action.{focus}", view=view)
         elif discTileUpgrade == "phase":
@@ -549,11 +615,11 @@ class UpgradeButtons:
                                      custom_id=f"FCID{player['color']}_adaptiveStart_{actions}_{mode}"))
                 used = set(player_helper.stats.get("battleFocusUsed", []))
                 for ship in game.getShipsWithParts(player):
-                    if (FactionData.has(player, "battle_focus")
+                    if (one_per_class(player)
                             and PlayerHelper.blueprint_key(game.getShipShortName(ship)) in used):
                         continue
                     shipEmoji = Emoji.getEmojiByName(player['color'] + game.getShipShortName(ship))
-                    view.add_item(Button(label=ship.capitalize(), emoji=shipEmoji,
+                    view.add_item(Button(label=Hive.ship_label(player, ship).capitalize(), emoji=shipEmoji,
                                          style=discord.ButtonStyle.blurple,
                                          custom_id=(f"FCID{player['color']}_upgradeShip_"
                                                     f"{actions}_{ship}_dummy")))

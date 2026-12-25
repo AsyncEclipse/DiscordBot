@@ -28,10 +28,22 @@ def has(player, ability):
     return ability in of(player).get("abilities", [])
 
 
+def mobile_starbase(player):
+    """The faction's Starbase has a drive and moves (the Harvester, the Hive Queen)."""
+    return has(player, "harvester") or has(player, "queen")
+
+
 TECH_TRACK = [-8, -6, -4, -3, -2, -1, 0, 0]
 TECH_TRACK_VP = [0, 0, 0, 0, 1, 2, 3, 5]
 CALL_TO_ARMS_MATERIALS = {"int": 1, "cru": 2, "drd": 3}
 TECH_MASTERS_EXTRA = {"first": 2, "step": 1}
+# The community parts option replaces a base tech with its modded twin everywhere.
+COMMUNITY_TECH_SWAP = {"imh": "imhmod", "phs": "phsmod"}
+
+
+def starting_tech(tech, community_parts):
+    """A faction's printed starting tech, or its community twin when that option is on."""
+    return COMMUNITY_TECH_SWAP.get(tech, tech) if community_parts else tech
 
 
 def tech_track(player):
@@ -42,6 +54,20 @@ def tech_track(player):
 def tech_track_max(player):
     """How many Tech Tiles the faction's track holds (seven unless the board prints fewer)."""
     return of(player).get("tech_track_max", 7)
+
+
+def tech_count(player, tray):
+    """Techs that count against a tray: one shared line (Mind) counts all three trays together."""
+    trays = ("military", "grid", "nano") if has(player, "mind") else (tray,)
+    return sum(len(player.get(f"{t}_tech", [])) for t in trays)
+
+
+def tech_line(player):
+    """The tiles on a shared line, in the order they were bought (tray order for a save that predates it)."""
+    line = player.get("tech_line")
+    if line is not None:
+        return line
+    return [tech for tray in ("military", "grid", "nano") for tech in player.get(f"{tray}_tech", [])]
 
 
 def tech_track_vp(player):
@@ -56,6 +82,20 @@ def tech_track_display(player):
             for index in range(tech_track_max(player))]
 
 
+def trade_value(player, resource):
+    """Resources of this kind that trade for 1 of another (science 2:1 for The Spiral)."""
+    return of(player).get(f"{resource}_trade_value", player["trade_value"])
+
+
+def trade_ratio_text(player):
+    """The player's trade ratio as text, naming any resource that trades differently."""
+    text = f"{player['trade_value']}:1"
+    for resource in ("materials", "money", "science"):
+        if trade_value(player, resource) != player["trade_value"]:
+            text += f", {resource} {trade_value(player, resource)}:1"
+    return text
+
+
 def call_to_arms_materials(player):
     """The printed materials gained per ship type destroyed while the sector is not yours."""
     return of(player).get("call_to_arms_materials", CALL_TO_ARMS_MATERIALS)
@@ -64,6 +104,11 @@ def call_to_arms_materials(player):
 def tech_masters_extra(player):
     """Tech Masters' extra science: the first wrong-tray cost and the step added per later use."""
     return of(player).get("tech_masters_extra", TECH_MASTERS_EXTRA)
+
+
+def orbital_cube_types(player):
+    """The cube types an orbital takes: gold only for Larval Hive."""
+    return ["money"] if has(player, "larval_hive") else ["money", "science"]
 
 
 def action_apt(player, action, default=None):

@@ -1,12 +1,15 @@
 import asyncio
 import discord
 from Buttons.Upgrade import UpgradeButtons
-from helpers import FactionData
+from helpers import FactionData, Hive
 from helpers.DrawHelper import DrawHelper
 from helpers.EmojiHelper import Emoji
 from helpers.GamestateHelper import GamestateHelper
 from helpers.PlayerHelper import PlayerHelper
 from discord.ui import View, Button
+
+
+SHIP_CLASSES = ("int", "cru", "drd", "sb")
 
 
 class BuildButtons:
@@ -24,9 +27,40 @@ class BuildButtons:
         return max(0, build_apt - player.get("buildsThisAction", 0))
 
     @staticmethod
+    def buildLimit(player, suffix=""):
+        """Units this build may still place in the current system."""
+        if suffix or player.get("passed") or player.get("pulsarBuild"):
+            return 1
+        return BuildButtons.buildsLeft(player, FactionData.action_apt(player, "build"))
+
+    @staticmethod
+    def armadaClasses(player, build):
+        """Armada Orders: ship classes used by the first 3 build activations of this action."""
+        if not FactionData.has(player, "armada_orders"):
+            return []
+        used = list(player.get("armadaBuiltClasses", []))
+        remaining = max(0, 3 - player.get("buildsThisAction", len(used)))
+        built = [s.split("-")[1] for s in build if s][:remaining]
+        return used + [c for c in built if c in SHIP_CLASSES]
+
+    @staticmethod
+    def hiveBlocks(game, player, loc, ships, pending=()):
+        """Larval Hive: ships go only where an orbital already stands. Gnats: the extra activation is an Interceptor."""
+        classes = [ship.split("-")[1] if "-" in ship else ship for ship in ships if ship]
+        if player.get("gnatsBuild") and any(ship != "int" for ship in classes):
+            return True  # the extra Gnats build is an Interceptor, never an Orbital or Monolith
+        classes = [ship for ship in classes if ship in SHIP_CLASSES]
+        no_orbital = (f"{player['color']}-orb" not in game.gamestate["board"][loc]["player_ships"]
+                      and not any(item.split("-")[-1] == "orb" for item in pending if item))  # same-action Orbital counts
+        return bool(classes) and FactionData.has(player, "larval_hive") and no_orbital
+
+    @staticmethod
     async def startBuild(game: GamestateHelper, player, interaction: discord.Interaction,
                          buttonID: str, player_helper: PlayerHelper):
         tiles = game.get_owned_tiles(player)
+        if player.get("gnatsBuild") and FactionData.has(player, "larval_hive"):
+            # Larval Hive: the Gnats Interceptor can only go where an Orbital stands
+            tiles = [t for t in tiles if f"{player['color']}-orb" in game.gamestate["board"][t]["player_ships"]]
         tiles.sort()
         view = View()
         nested_raid = "herRaidBuild" in buttonID
@@ -39,6 +73,7 @@ class BuildButtons:
         if "2" not in buttonID:
             player_helper.spend_influence_on_action("build")
             player_helper.stats["buildsThisAction"] = 0
+            player_helper.stats.pop("armadaBuiltClasses", None)
             # a Pulsar build finished without building never cleared its one-unit limit
             player_helper.stats.pop("pulsarBuild", None)
             if FactionData.has(player, "phase_technology"):
@@ -93,11 +128,7 @@ class BuildButtons:
         view = View()
         view = BuildButtons.buildBuildButtonsView(interaction, "", 0, loc, view, player, game, suffix)
         await interaction.message.delete()
-        buildApt = FactionData.action_apt(player, "build")
-        if suffix or player.get("passed") or player.get("pulsarBuild"):
-            buildApt = 1
-        else:
-            buildApt = BuildButtons.buildsLeft(player, buildApt)
+        buildApt = BuildButtons.buildLimit(player, suffix)
         await interaction.channel.send(f"{player['player_name']}, you have {player['materials']} materials to "
                                        f"spend on up to {str(buildApt)} units in this system.", view=view)
 
@@ -110,19 +141,61 @@ class BuildButtons:
         loc = buttonID.split("_")[3]
         ship = str(buttonID.split("_")[4])
         suffix = BuildButtons.raidSuffix(buttonID)
-        buildApt = FactionData.action_apt(player, "build")
-        if suffix or player.get("passed") or player.get("pulsarBuild"):
-            buildApt = 1
-        else:
-            buildApt = BuildButtons.buildsLeft(player, buildApt)
+        buildApt = BuildButtons.buildLimit(player, suffix)
         if len(build) >= buildApt:
             await interaction.message.edit(content=(f"You cannot build any more units. Current build is:\n"
                                                     f"{build} for {cost} materials."))
+            return
+        short = GamestateHelper.getShipShortName(ship)
+        if BuildButtons.hiveBlocks(game, player, loc, [short], build):
+            await interaction.message.edit(content="You cannot build that ship here: ships need an Orbital in"
+                                                   " the sector (Larval Hive), and the extra Gnats build is an"
+                                                   " Interceptor.")
+            return
+        classes = BuildButtons.armadaClasses(player, build)
+        built = player.get("buildsThisAction", len(player.get("armadaBuiltClasses", []))) + len(build)
+        if built < 3 and short in classes:
+            await interaction.message.edit(content="Armada Orders: each of the first 3 builds must be a "
+                                                   "different ship class. Reset the build and pick another.")
             return
         build.append(f"{player['color']}-{GamestateHelper.getShipShortName(ship)}")
         cost += PlayerHelper.get_ship_cost(player, game.getShipShortName(ship))
         view = View()
         view = BuildButtons.buildBuildButtonsView(interaction, ";".join(build), cost, loc, view, player, game, suffix)
+        await interaction.message.edit(content=f"Total cost so far of {cost}", view=view)
+
+    @staticmethod
+    async def hiveConvert(game: GamestateHelper, player, interaction: discord.Interaction, buttonID: str):
+        """The Hive: pick which ship in this sector becomes the new Queen."""
+        build, cost, loc = buttonID.split("_")[1:4]
+        suffix = BuildButtons.raidSuffix(buttonID)
+        view = View()
+        for short in ("int", "cru", "drd"):
+            if f"{player['color']}-{short}" in game.gamestate["board"][loc]["player_ships"]:
+                price = Hive.CONVERSION_BASE - PlayerHelper.get_ship_cost(player, short)
+                view.add_item(Button(label=f"{Hive.SHIP_NAMES[short]} ({price})", style=discord.ButtonStyle.blurple,
+                                     emoji=Emoji.getEmojiByName(player["color"] + short),
+                                     custom_id=f"FCID{player['color']}_hiveConvertShip_{build}_{cost}_{loc}_{short}{suffix}"))
+        view.add_item(Button(label="Reset Build", style=discord.ButtonStyle.gray,
+                             custom_id=f"FCID{player['color']}_buildIn_{loc}{suffix}"))
+        await interaction.message.edit(content="Queen: choose the ship to convert. You pay the difference between"
+                                               " its cost and 10 Materials, and it takes the whole Build action.",
+                                       view=view)
+
+    @staticmethod
+    async def hiveConvertShip(game: GamestateHelper, player, interaction: discord.Interaction, buttonID: str,
+                              player_helper: PlayerHelper):
+        build, cost, loc, short = buttonID.split("_")[1:5]
+        suffix = BuildButtons.raidSuffix(buttonID)
+        if (not Hive.has_queen(player) or player["ship_stock"][3] < 1 or short not in ("int", "cru", "drd")
+                or f"{player['color']}-{short}" not in game.gamestate["board"][loc]["player_ships"]):
+            await interaction.followup.send("That ship cannot become the Queen.", ephemeral=True)
+            return
+        player_helper.stats["hiveConvert"] = {"loc": loc, "ship": short}
+        game.update_player(player_helper)
+        cost = int(cost) + Hive.CONVERSION_BASE - PlayerHelper.get_ship_cost(player, short)
+        view = BuildButtons.buildBuildButtonsView(interaction, f"{player['color']}-sb", cost, loc, View(), player,
+                                                  game, suffix)
         await interaction.message.edit(content=f"Total cost so far of {cost}", view=view)
 
     @staticmethod
@@ -133,20 +206,35 @@ class BuildButtons:
             build = "none"
         shipsShort = ["int", "cru", "drd", "sb"]
 
-        if "stb" not in player["military_tech"] or not player.get("starbase_parts"):
-            ships.remove("Starbase")
+        if "stb" not in player["military_tech"] or not player.get("starbase_parts") or Hive.has_queen(player):
+            ships.remove("Starbase")  # the Hive have no Starbases; the Queen comes from "Queen (convert)"
+        converting = Hive.has_queen(player) and f"{player['color']}-sb" in build.split(";")
         if "orb" not in player["nano_tech"] or "orb" in build:
             ships.remove("Orbital")
         if "mon" not in player["nano_tech"] or "mon" in build:
             ships.remove("Monolith")
+        if converting:
+            ships.clear()  # a conversion is the whole Build action
         player_ships = game.gamestate["board"][build_loc]["player_ships"]
         for shipInTile in player_ships:
             if "orb" in shipInTile and "Orbital" in ships:
                 ships.remove("Orbital")
             if "mon" in shipInTile and "Monolith" in ships:
                 ships.remove("Monolith")
+        queued = [ship for ship in build.split(";") if ship not in ("", "none")]
+        used = BuildButtons.armadaClasses(player, queued)
+        built = player.get("buildsThisAction", len(player.get("armadaBuiltClasses", [])))
+        if built + len(queued) >= 3:
+            used = []
+        if len(queued) >= BuildButtons.buildLimit(player, suffix):
+            ships.clear()  # build limit reached: only the finish button is left
+        # same trades the spend step offers: science and money convert to materials
+        budget = PlayerHelper.build_budget(player)
         for counter, ship in enumerate(ships):
             ship_short = game.getShipShortName(ship)
+            if ship_short in used or BuildButtons.hiveBlocks(game, player, build_loc, [ship_short],
+                                                                           build.replace("none", "").split(";")):
+                continue
             remaining = 10
             if counter < len(player["ship_stock"]) and "Orb" not in ship and "Mon" not in ship:
                 remaining = player["ship_stock"][counter]
@@ -154,7 +242,7 @@ class BuildButtons:
                     remaining -= build.count(shipsShort[counter])
             ship_cost = PlayerHelper.get_ship_cost(player, ship_short)
             buttonElements = [f"FCID{player['color']}", "buildShip", build, str(cost), build_loc, ship]
-            if remaining > 0:
+            if remaining > 0 and int(cost) + ship_cost <= budget:
                 if ship != "Monolith":
                     shipEmoji = Emoji.getEmojiByName(player['color'] + game.getShipShortName(ship))
                     if ship == "Orbital":
@@ -166,6 +254,11 @@ class BuildButtons:
                     view.add_item(Button(label=f"{ship} ({ship_cost})",
                                          style=discord.ButtonStyle.blurple,
                                          custom_id="_".join(buttonElements) + suffix))
+        if (Hive.has_queen(player) and build == "none" and player["ship_stock"][3] >= 1
+                and player.get("buildsThisAction", 0) == 0
+                and any(f"{player['color']}-{short}" in player_ships for short in ("int", "cru", "drd"))):
+            view.add_item(Button(label="Queen (convert)", style=discord.ButtonStyle.green,
+                                 custom_id=f"FCID{player['color']}_hiveConvert_{build}_{cost}_{build_loc}{suffix}"))
         buttonElements = [f"FCID{player['color']}", "finishBuild", build, str(cost), build_loc]
         if build != "none":
             view.add_item(Button(label="Finished In This System", style=discord.ButtonStyle.red,
@@ -232,7 +325,7 @@ class BuildButtons:
         ratio = FactionData.of(player).get("money_trade_ratio", 1) if resource == "Money" else 1
         spent += ratio
         if resource == "Science":
-            science -= player["trade_value"]
+            science -= FactionData.trade_value(player, "science")
         else:
             money -= player["trade_value"]
         # the 3:2 trade buys two materials, so an odd cost leaves one of them with the player
@@ -261,8 +354,8 @@ class BuildButtons:
                                  custom_id="_".join(buttonElements) + suffix))
 
         elements = ["Science", "Money"]
-        tradeVal = player['trade_value']
         for resource in elements:
+            tradeVal = FactionData.trade_value(player, resource.lower())
             buttonElements = [f"FCID{player['color']}", "convertResource", build, str(cost),
                               build_loc, material, science, money, spent, resource]
             if resource == "Science":
@@ -296,6 +389,25 @@ class BuildButtons:
         money = int(buttonID.split("_")[5])
         suffix = BuildButtons.raidSuffix(buttonID)
         moveCount = int(suffix.rsplit("_", 1)[1]) if suffix else 0
+        if BuildButtons.hiveBlocks(game, player, loc, build, build):
+            await interaction.channel.send("Larval Hive: ships can only be built in a sector with an Orbital"
+                                           " (the extra Gnats build is an Interceptor). Nothing was built.")
+            return
+        classes = BuildButtons.armadaClasses(player, build)
+        if len(set(classes)) < len(classes):  # stale or repeated Spend button
+            await interaction.channel.send("Armada Orders: each of the first 3 builds must be a different "
+                                           "ship class. Nothing was built.")
+            return
+        queen = f"{player['color']}-sb"
+        if Hive.has_queen(player) and queen in build:
+            converted = player_helper.stats.pop("hiveConvert", None)
+            old = f"{player['color']}-{converted['ship']}" if converted else None
+            if (player["ship_stock"][3] < 1 or len(build) != 1 or not converted or converted["loc"] != loc
+                    or old not in game.gamestate["board"][loc]["player_ships"]):
+                await interaction.followup.send("The ship to convert is no longer there. Reset the build.",
+                                                ephemeral=True)
+                return
+            game.remove_units([old], loc)
         game.add_units(build, loc)
         game.fixshipsOrder(loc)
         summary = ""
@@ -306,8 +418,8 @@ class BuildButtons:
             if shortName != "mon" and shortName != "orb":
                 shipEmoji = Emoji.getEmojiByName(player['color'] + shortName)
                 textSum += shipEmoji + " "
-            summary += " " + game.getShipFullName(shortName)
-            textSum += game.getShipFullName(shortName).capitalize() + "\n"
+            summary += " " + Hive.ship_label(player, game.getShipFullName(shortName))
+            textSum += Hive.ship_label(player, game.getShipFullName(shortName)).capitalize() + "\n"
         if suffix and moveCount == 1 and not player.get("herRaidCharged"):
             # Raid's build before the first move spends the Move action's disc now;
             # moveTo then skips it so the action still uses exactly one disc.
@@ -320,6 +432,11 @@ class BuildButtons:
         if suffix:
             player_helper.stats["herCrossUsed"] = True
         player_helper.stats["buildsThisAction"] = player_helper.stats.get("buildsThisAction", 0) + len(build)
+        if classes:
+            player_helper.stats["armadaBuiltClasses"] = classes
+        if Hive.has_queen(player) and queen in build:  # converting a ship into the Queen takes a full Build action
+            player_helper.stats["buildsThisAction"] = max(FactionData.action_apt(player, "build"),
+                                                           player_helper.stats["buildsThisAction"])
         game.update_player(player_helper)
         drawing = DrawHelper(game.gamestate)
         await interaction.channel.send("This is what the tile looks like after the build. They built the following:\n"

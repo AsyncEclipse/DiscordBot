@@ -125,16 +125,18 @@ class PlayerHelper:
         return (f"\n> Adjusted influence discs from {before} to {amount}")
     
     def adjust_mag_points(self, adjustment):
-        before = self.stats.get("magPartPoints",0)
-        amount = max(0, self.stats.get("magPartPoints",0) + adjustment)
-        self.stats["magPartPoints"] = amount
-        return (f"\n> Adjusted magellan points for kept parts from {before} to {amount}")
+        before, amount = self.adjust_counter("magPartPoints", adjustment)
+        return f"\n> Adjusted magellan points for kept parts from {before} to {amount}"
 
     def adjust_wraith_souls(self, adjustment):
-        before = self.stats.get("wraithSouls", 0)
-        amount = max(0, before + adjustment)
-        self.stats["wraithSouls"] = amount
+        before, amount = self.adjust_counter("wraithSouls", adjustment)
         return f"\n> Adjusted souls captured from {before} to {amount}"
+
+    def adjust_counter(self, field, adjustment):
+        before = self.stats.get(field, 0)
+        amount = max(0, before + adjustment)
+        self.stats[field] = amount
+        return before, amount
 
     @staticmethod
     def wraith_soul_message(player, tile_label):
@@ -153,7 +155,7 @@ class PlayerHelper:
             return False
         has_player_pop = any(sum(tile.get(f"{kind}_pop", [])) > 0 for kind in (
             "money", "science", "material", "moneyadv", "scienceadv", "materialadv",
-            "orbital", "disc"))
+            "neutral", "neutraladv", "orbital", "disc"))
         if has_player_pop == last_cube:
             return False
         PlayerHelper(player.get("color"), player).adjust_wraith_souls(1)
@@ -212,8 +214,21 @@ class PlayerHelper:
             slots = len(printed.get(f"{ship}_parts", []))
             for key in (f"{ship}_parts", f"old_{ship}_parts"):
                 parts = player.get(key)
-                if parts is not None and len(parts) < slots:
-                    parts.extend(["empty"] * (slots - len(parts)))
+                if parts is None:
+                    continue
+                occupied_slots = len(parts) - parts.count("mus")
+                if occupied_slots < slots:
+                    index = parts.index("mus") if "mus" in parts else len(parts)
+                    parts[index:index] = ["empty"] * (slots - occupied_slots)
+                while len(parts) - parts.count("mus") > slots and "empty" in parts:
+                    parts.remove("empty")  # a slot the board no longer prints (Swarm)
+
+    @staticmethod
+    def build_budget(player):
+        """Materials available after the same resource trades offered when paying for a build."""
+        return (player["materials"] + player["science"] // FactionData.trade_value(player, "science")
+                + player["money"] // FactionData.trade_value(player, "money")
+                * FactionData.of(player).get("money_trade_ratio", 1))
 
     def getAvailableShipParts(self):
         with open("data/parts.json", "r") as f:
@@ -302,6 +317,8 @@ class PlayerHelper:
         self.adjust_materials(self.materials_income())
         self.adjust_science(self.science_income())
         self.stats["colony_ships"] = self.stats["base_colony_ships"]
+        if "harvest_colony_ships" in self.stats:
+            self.stats["harvest_colony_ships"] = self.stats["base_harvest_colony_ships"]
         self.stats["passed"] = False
         self.stats["perma_passed"] = False
         self.stats["activatedPulsars"] = []
@@ -318,10 +335,16 @@ class PlayerHelper:
                 self.adjust_influence(count)
         if "graveYard" in self.stats:
             for cube in self.stats["graveYard"]:
+                if cube == "orbital_pop" and FactionData.orbital_cube_types(self.stats) == ["money"]:
+                    cube = "money_pop"
                 if "neutral" not in cube and "orbital" not in cube and "disc" not in cube:
-                    self.stats[cube + "_cubes"] = self.stats[cube + "_cubes"] + 1
+                    if self.stats[cube + "_cubes"] < 13:
+                        self.stats[cube + "_cubes"] += 1
+                    else:
+                        neutralCubes += 1  # its track is full, so the owner picks another track
                 else:
-                    if "neutral" not in cube and "disc" not in cube:
+                    if ("neutral" not in cube and "disc" not in cube
+                            and min(self.stats["money_pop_cubes"], self.stats["science_pop_cubes"]) < 13):
                         orbitalCubes += 1
                     else:
                         neutralCubes += 1

@@ -28,6 +28,7 @@ class PreGameButtons:
         "discovery_tech": ("getFreeTech",),
         "discovery_resource": ("gain3resource",),
         "setup_tech": ("setupTech", "getTech", "declineSetupTech"),
+        "cheapest_tech": ("cheapestTech",),
         "setup_warp": ("placeWarpPortal",),
         "setup_resources": ("gain5resource", "finishSetupResources"),
     }
@@ -35,7 +36,7 @@ class PreGameButtons:
     @staticmethod
     def tasksForPlayer(player):
         tasks = []
-        if FactionData.has(player, "orbital_pop_ships"):
+        if FactionData.has(player, "orbital_pop_ships") or FactionData.has(player, "larval_hive"):
             tasks.append("orbital_pop")
         if FactionData.has(player, "midas_neutral_pop"):
             tasks.append("neutral_pop")
@@ -45,6 +46,8 @@ class PreGameButtons:
             tasks.append("artifact_cube")
         if FactionData.has(player, "setup_tech"):
             tasks.append("setup_tech")
+        if FactionData.has(player, "mind"):
+            tasks.append("cheapest_tech")
         return tasks
 
     @staticmethod
@@ -54,7 +57,7 @@ class PreGameButtons:
             return True  # Games already running before the phase was introduced keep their buttons.
         player_id = game.get_player_from_color(player["color"])
         pending = [task for seat, task in game.preGameTasks() if seat == player_id]
-        setup_button = (customID.startswith(("setupTech", "declineSetupTech", "preGameOrbital",
+        setup_button = (customID.startswith(("setupTech", "declineSetupTech", "preGameOrbital", "cheapestTech",
                                              "midasNeutralPop"))
                         or (customID.startswith("getTech_") and customID.endswith("_setup")))
         if not phase.get("started"):
@@ -99,6 +102,8 @@ class PreGameButtons:
                     offered = await PopulationButtons.offerAncientsCube(game, player, interaction, home)
                 elif task == "setup_tech":
                     offered = await ResearchButtons.offerSetupTech(game, player, interaction)
+                elif task == "cheapest_tech":
+                    offered = await ResearchButtons.offerCheapestTech(game, player, interaction)
                 else:
                     continue
                 if not offered:
@@ -160,7 +165,7 @@ class PreGameButtons:
         """The Exiles put a population cube on the Orbital in their starting sector before the game starts."""
         if game.gamestate["board"][tile].get("orbital_pop", [0])[0]:
             return False
-        options = [pop for pop in ["money", "science"]
+        options = [pop for pop in FactionData.orbital_cube_types(player)
                    if player["colony_ships"] > 0 and player[f"{pop}_pop_cubes"] > 0]
         if not options:
             return False
@@ -176,8 +181,8 @@ class PreGameButtons:
     @staticmethod
     async def placeExilesOrbital(game: GamestateHelper, player, interaction: discord.Interaction, customID: str):
         pop = customID.split("_")[1]
-        if pop not in ("money", "science"):
-            await interaction.followup.send("Choose a money or science cube.", ephemeral=True)
+        if pop not in FactionData.orbital_cube_types(player):
+            await interaction.followup.send("Choose a cube type your Orbital accepts.", ephemeral=True)
             return False
         tile = game.getLocationFromID(player["home_planet"])
         if game.gamestate["board"][tile].get("orbital_pop", [0])[0]:

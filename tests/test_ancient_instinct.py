@@ -10,6 +10,7 @@ SAVE_FOR_LATER = "Save For Future Upgrade Action"
 class FakeGame:
     def __init__(self, player):
         self.player = player
+        self.gamestate = {"available_techs": ["tad", "wog"]}
 
     def get_player_from_color(self, color):
         return "1"
@@ -18,6 +19,7 @@ class FakeGame:
         return []
 
     def playerResearchTech(self, player_id, tech, tech_type):
+        self.gamestate["available_techs"].remove(tech)
         self.player[f"{tech_type}_tech"].append(tech)
 
     def update_player(self, player_helper):

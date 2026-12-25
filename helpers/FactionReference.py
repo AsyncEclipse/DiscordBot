@@ -362,4 +362,91 @@ def faction_references(community_factions=True):
                          "- Home system The Cattery (#276)."])
     send_community_sheet(message, "hegemony_board.png")
 
+    message = "\n".join(["# Dread Armada",
+                         FactionData.starting_sector_line("dre", sectors),
+                         "- Start with Plasma Cannon in the Military Tech track, and 1 Cruiser in place of the"
+                         " Interceptor.",
+                         "- **Bloodlust:** Their focus on killing at their own expense results in an extra +1 to"
+                         " Hit and a +1 to be Hit. This applies after shields etc, so the Armada always hit on at"
+                         " least a 5, and are hit on at least a 5.",
+                         "- **Armada Orders:** Build & Upgrade: The first 3 activations may not be spent on the"
+                         " same class of ships. Move: Each must be a different ship, and 2 of the activations must"
+                         " be on a smaller class of ship than the other.",
+                         "- **Call to Glory:** The Armada get Bonus Materials for each ship lost in battles in"
+                         " sectors they do not control. INT=1 Mat, CRU=2 Mats, DREAD=3 Mats",
+                         "- Start with 2 Money / 3 Science / 3 Materials, 3 Colony Ships, standard trade (3:1)."
+                         " Five reputation slots: two Mixed, three Reputation only.",
+                         "- Activations: Explore 1, Research 1, Upgrade 3, Build 3, Move 3, Influence 2.",
+                         "- Ships: -1 Cost, -1 Speed, Less Power (Dread exempt).",
+                         "- Home system Apocalypse Rift (#237). The printed #234 is taken, so the bot uses 237."])
+    send_community_sheet(message, "dread_board.png")
+
+    message = "\n".join(["# The Spiral",
+                         FactionData.starting_sector_line("spi", sectors),
+                         "- Start with the cheapest tech.",
+                         "- **Mind:** Has single tech line that can contain tech from any tray. When selected as"
+                         " your empire, take a Tech Tile with the lowest printed cost (in case of ties, you choose).",
+                         "- **Body:** Instead of a computer (Ion Cannon for interceptor), each ship has a shift port."
+                         " Before combat in each sector, for the shift port on each class of ship, select Ion"
+                         " Cannon/Hull/Basic Computer. After researching your 5th technology, the options become"
+                         " Plasma Cannon/ Improved Hull/Positron Computer. You can only shift into options you can power.",
+                         "- Start with 3 Materials / 2 Science / 2 Money, 3 Colony Ships, standard ships."
+                         " Trade: Science 2:1, Money and Materials 3:1. Four reputation slots.",
+                         "- Activations: Explore 1, Research 1, Upgrade 2, Build 2, Move 2, Influence 2."
+                         " Influence flips 1 Colony Ship.",
+                         "- Home system Spiralis (#257). The printed #255 is taken, so the bot uses 257."])
+    send_community_sheet(message, "spiral_board.png")
+
+    message = "\n".join(["# The Swarm",
+                         FactionData.starting_sector_line("swa", sectors),
+                         "- Start with the Orbital in the Nano Tech track, an Orbital and an Interceptor in the"
+                         " home sector, and 4 Colony Ships (one populates the Orbital).",
+                         "- **Larval Hive:** You may only place gold (Money) into Orbitals. Ships can only be built"
+                         " in sectors with an Orbital (one built in the same Build action counts). Orbital cost 3.",
+                         "- **Plague:** Up to 12 Interceptors, 6 Cruisers, 3 Dreadnoughts and 6 Starbases, with"
+                         " reduced capabilities, slots and cost. Minor Species do not reduce Swarm build costs.",
+                         "- **Swarm:** Move activations from a single action must be spent on different ships.",
+                         "- **Kill Em All:** Excess damage done to Swarm ships is applied to another ship of the"
+                         " same class.",
+                         "- **Gnats:** Interceptors cannot equip an upgrade that includes hull. After any regular"
+                         " action you may take one extra Build or Move activation that can only be spent on an"
+                         " Interceptor. 2 Swarm Interceptors count as one ship for pinning. Each Interceptor can"
+                         " destroy only one planet, regardless of guns or Neutron Bombs. An Interceptor can be"
+                         " sacrificed to reduce damage done to another ship in the same sector by 1.",
+                         "- Start with 2 Materials / 3 Science / 3 Money, standard trade (3:1). Four reputation"
+                         " slots: one Mixed, three Reputation only.",
+                         "- Activations: Explore 1, Research 1, Upgrade 2, Build 2, Move 3, Influence 2.",
+                         "- Home system Hive Cluster X-IV (#258). The printed #252 is taken, so the bot uses 258."
+                         " The printed ringed Money square is the Orbital's cube."])
+    send_community_sheet(message, "swarm_board.png")
+
+    message = "\n".join(["# The Hive",
+                         FactionData.starting_sector_line("hiv", sectors),
+                         "- Start with Neutron Bombs in the Military Tech track, and the Queen instead of an"
+                         " Interceptor. No Starbases. Interceptors have 1 less slot; Cruisers and Dreadnoughts"
+                         " cost 1 more.",
+                         "- **Queen:** You are only ever allowed 1 Queen. She is the \"biggest\" ship (a Starbase"
+                         " with initiative 0 and hull 0 that can move and retreat) and is worth 3 Battle Rep tiles."
+                         " She starts with 4 slots (3 parts and 1 open); the other 5 are Locked. Each unique sector"
+                         " Harvested unlocks 1 Locked slot of your choice (Max 9 slots; Max Harvest Score 5)."
+                         " She gets a -1 Shield for each other Hive ship present.",
+                         "- **Queen killed:** Reduce your Harvest Score by 1 and put a Locked tile over ANY Queen"
+                         " slot. You may convert a ship into a Queen by paying the difference between its cost and"
+                         " 10 Materials; this takes a full Build action (Build menu: \"Queen (convert)\").",
+                         "- **Harvest:** At the end of the Combat Phase, press Harvest for a sector your Queen is in"
+                         " and you control (unless previously harvested). Place or replace any cube type on any"
+                         " square you could normally populate, each using a Colony Ship (normal or Harvest-only)."
+                         " Grants 1 Upgrade activation for the Queen. The sector keeps a Harvest marker and is"
+                         " worth +1 VP for each unique sector harvested.",
+                         "- **Symbiotes:** When a ship moves as part of a Move action, a smaller unpinned ship may"
+                         " be teleported from the same start to the same end sector (Symbiote button after the move).",
+                         "- **Hive Mind:** Each ship gets +1 to Hit for each larger Hive ship class present"
+                         " (Interceptor < Cruiser < Dreadnought < Queen).",
+                         "- **Trophy:** The last player to kill a Queen gets a Bonus 2 VPs.",
+                         "- Start with 3 Materials / 3 Science / 2 Money, 2 Colony Ships plus 2 Harvest-only"
+                         " Colony Ships. Four reputation slots (the first may hold an Ambassador).",
+                         "- The board prints home sector 227 (LV-426); the bot uses the free sector 239"
+                         " (227 is the Terran Republic home)."])
+    send_community_sheet(message, "hive_board.png")
+
     return references

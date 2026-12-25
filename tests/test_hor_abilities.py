@@ -42,6 +42,9 @@ def test_built_for_war_does_not_change_a_non_six(make_game, no_random, run):
 
 
 class _ResearchGame:
+    def __init__(self, available=()):
+        self.gamestate = {"available_techs": list(available)}
+
     def get_player_from_color(self, color):
         return "1"
 
@@ -50,11 +53,11 @@ class _ResearchGame:
 
 
 def test_a_full_tech_tray_is_refused(run):
-    player = player_stats("hor", science=20, military_tech=["neb", "a", "b", "c"])
+    player = player_stats("hor", science=20, military_tech=["a", "b", "c", "d"])
     interaction = FakeInteraction()
-    run(ResearchButtons.getTech(_ResearchGame(), player, PlayerHelper("1", player), interaction,
+    run(ResearchButtons.getTech(_ResearchGame(["neb"]), player, PlayerHelper("1", player), interaction,
                                 "getTech_neb_military"))
-    assert player["military_tech"] == ["neb", "a", "b", "c"]
+    assert player["military_tech"] == ["a", "b", "c", "d"]
     assert any("full" in str(content).lower() for content, _ in interaction.followup.sent)
 
 

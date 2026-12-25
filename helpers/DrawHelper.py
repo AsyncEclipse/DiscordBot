@@ -7,13 +7,27 @@ import json
 import os
 from discord.ui import View, Button
 
-from helpers import FactionData
+from helpers import FactionData, Hive
 from helpers.ImageCache import ImageCacheHelper
 from helpers.PlayerHelper import PlayerHelper
 from helpers.ShipHelper import PlayerShip, ship_damage_slots
 
 
 _properties_cache = {}
+
+BLUEPRINT_COORDS = {
+    "interceptor": [(78, 39), (20, 87), (78, 97), (136, 87), (148, 39)],
+    "cruiser": [(215, 58), (271, 44), (328, 58), (215, 116), (271, 102), (328, 116), (388, 10)],
+    "dreadnought": [(435, 58), (492, 44), (550, 44), (607, 58), (435, 116),
+                    (492, 102), (550, 102), (607, 116), (628, 15)],
+    "starbase": [(705, 39), (821, 39), (705, 97), (763, 60), (821, 97), (815, 0)],
+    "orbital": [(764, 68), (821, 40), (706, 97), (816, 100)],
+}
+BLUEPRINT_OFFSETS = {"interceptor": (-5, 8), "cruiser": (35, 0), "dreadnought": (47, 0),
+                     "starbase": (78, 8), "orbital": (78, 8)}
+PART_KEY = {"interceptor": "interceptor_parts", "cruiser": "cruiser_parts",
+            "dreadnought": "dread_parts", "starbase": "starbase_parts", "orbital": "orb_parts"}
+MUON_SIZE = 56
 
 
 def load_properties(path):
@@ -461,8 +475,11 @@ class DrawHelper:
                             tile_image.paste(pop_image, (int(345 / 1024 * mult * coords[0] - int(18 * mult)),
                                                          int(345 / 1024 * mult * coords[1] - int(18 * mult))),
                                              mask=pop_image)
-                            if "money" in resource_type or "science" in resource_type or "material" in resource_type:
-                                resource_type2 = resource_type.replace("adv", "") + "_Alone"
+                            # a Hive Harvest can put any cube type on any square
+                            cube_type = tile.get("harvestTypes", {}).get(f"{resource_type}{x + 1}",
+                                                                         resource_type.replace("adv", ""))
+                            if cube_type in ("money", "science", "material"):
+                                resource_type2 = cube_type + "_Alone"
                                 pop_path = f"images/resources/components/resourcesymbols/{resource_type2}.png"
                                 pop_image = self.use_image(pop_path)
                                 tile_image.paste(pop_image, (int(345 / 1024 * mult * coords[0] - int(13 * mult)),
@@ -489,6 +506,10 @@ class DrawHelper:
                 for resource in ["neutral", "neutraladv", "money", "moneyadv", "science", "scienceadv",
                                  "material", "materialadv", "orbital", "disc"]:
                     paste_resourcecube(tile, tile_image, resource, color, disc_center)
+            if tile.get("harvested"):  # Hive harvest marker, stays for the rest of the game
+                mark = self.use_image("images/resources/components/layouts/factionImages/hive_image.png")
+                mark = mark.resize((int(40 * mult), int(40 * mult)))
+                tile_image.paste(mark, (int(262 * mult), int(92 * mult)), mask=mark if mark.mode == "RGBA" else None)
             draw = ImageDraw.Draw(tile_image)
             for player in self.gamestate["players"].values():
                 for placement in player.get("harvester_placements", []):
@@ -661,14 +682,52 @@ class DrawHelper:
             return "+1 BUI"
         if action in ("build", "move") and FactionData.has(player, "infinite_possibilities"):
             return "+1 UPG"
+        if action in ("build", "move") and FactionData.has(player, "gnats"):
+            return "+1 INT"
         if action == "research" and FactionData.has(player, "organic_tech"):
             return "1* UPG"
+        if action == "move" and FactionData.has(player, "symbiotes"):
+            return "+ SYMBIOTE"  # the board prints "2+": a teleport rides along
         return None
 
     @staticmethod
     def blueprint_cell(origin, col, row):
         """Top-left of a (column, half-row) cell of the 817px blueprint art, scaled to the 424px pasted blueprint."""
         return int(origin[0] + (18 + 262 * col) * 0.52), int(origin[1] + (160 + 65.5 * row) * 0.52)
+
+    @staticmethod
+    def external_part_anchor(player, ship_type, coords, cells, ref_x=2220, square_size=137):
+        """Top-left for an external part (Muon Source) in its own blueprint, clear of slots and ship stock."""
+        slot = {"interceptor": 0, "cruiser": 1, "dreadnought": 2, "starbase": 3, "orbital": 4}[ship_type]
+        origin = 2250 + 550 * slot + {"starbase": 161, "orbital": -389}.get(ship_type, 0)
+        if cells is None:
+            printed = FactionData.BY_NAME.get(player.get("name"), {}).get(PART_KEY[ship_type]) or []
+            x_off, y_off = BLUEPRINT_OFFSETS[ship_type]
+            slots = [(ref_x + int((x + x_off) * square_size / 58),
+                      int((y + y_off) * square_size / 58) + 50) for x, y in coords[:len(printed)]]
+            if ship_type in ("interceptor", "orbital") and len(coords) > len(printed):
+                # the printed interceptor/orbital keeps the old 2024 spare slot inside the art
+                x, y = coords[len(printed)]
+                x, y = ref_x + int((x + x_off) * square_size / 58), int((y + y_off) * square_size / 58) + 50
+                if all(x + MUON_SIZE <= sx or sx + square_size <= x or y + MUON_SIZE <= sy
+                       or sy + square_size + 8 <= y for sx, sy in slots):
+                    return x, y
+            # the other printed blueprints have no blank inside; 2024 put the source in the top bar
+            return origin + 430, 85
+        # custom layouts have no printed blank: take the top-right free square inside the art, left of the stock
+        stock_x = 2670 + 550 * slot + (161 if ship_type in ("dreadnought", "starbase") else 0)
+        occupied = [(x - 7, y - 7, x + 143, y + 143) for x, y in cells] + [
+            (stock_x - 4, 150, stock_x + 124, 470)]
+        for y in range(155, 470 - MUON_SIZE + 1, 2):
+            for x in range(origin + 424 - MUON_SIZE, origin - 1, -2):
+                if all(x + MUON_SIZE <= r[0] or x >= r[2] or y + MUON_SIZE <= r[1] or y >= r[3]
+                       for r in occupied):
+                    return x, y
+        if ship_type in ("starbase", "orbital"):
+            # the last blueprint has no stock after it: use the gap beyond its own slots
+            return (max(x for x, _ in cells) + 136 + 7 + 8,
+                    (min(y for _, y in cells) + max(y for _, y in cells) + 136) // 2 - MUON_SIZE // 2)
+        return origin + 430, 85
 
     @staticmethod
     def draw_blueprint_slots(context, origin, layout):
@@ -1037,9 +1096,28 @@ class DrawHelper:
         scale = 196 / 348
         # the image cache holds boards at 895px, too small for the tray, so read the full art
         tray = Image.open(f"images/resources/components/factions/{FactionData.artwork_name(player['name'])}_board.png")
-        tray = tray.convert("RGBA").crop((1340, 980, 4020, 2130))
+        mind = FactionData.has(player, "mind")
+        crop = (1450, 948, 3920, 2130) if mind else (1340, 980, 4020, 2130)
+        tray = tray.convert("RGBA").crop(crop)
         tray = tray.resize((int(tray.width * scale), int(tray.height * scale)))
         origin = (x0 + 30 - int(136 * scale), 20 - int(30 * scale))
+        if mind:
+            origin = (x0, 0)
+            context.paste(tray, origin)
+            # one diagonal line on the board; cell corners in board pixels, techs of every tray fill it in order
+            cells = [(1475, 999), (1823, 999), (2171, 999), (2520, 1386), (2868, 1769), (3216, 1769), (3565, 1769)]
+            tray_of = {tech: tray for tray in ("military", "grid", "nano") for tech in player[f"{tray}_tech"]}
+            owned = [(tech, tray_of[tech]) for tech in FactionData.tech_line(player)]
+            for (tech, tray_name), (cx, cy) in zip(owned, cells):
+                tech_details = tech_data.get(tech)
+                tech_name = tech_details["name"].lower().replace(" ", "_") if tech_details else tech
+                path = f"images/resources/components/technology/{tray_name}/tech_{tech_name}.png"
+                if not os.path.exists(path):
+                    path = f"images/resources/components/technology/rare/tech_{tech_name}.png"
+                tile = self.use_image(path)
+                context.paste(tile, (origin[0] + int((cx - crop[0]) * scale) + 2, origin[1] + int((cy - crop[1]) * scale) + 6),
+                              mask=tile)
+            return
         context.paste(tray, origin)
         # the Horde's four slots sit on every other printed position
         step = 6 // (len(FactionData.tech_track_display(player)) - 1)
@@ -1171,6 +1249,19 @@ class DrawHelper:
 
         for i in range(player["colony_ships"]):
             context.paste(colonyShip, (referenceX+145+ 90 * i, 155), colonyShip)
+        # the Hive's Harvest-only colony ships are drawn red after the normal ones
+        red, green, blue, alpha = colonyShip.split()
+        harvestShip = Image.merge("RGBA", (red, green.point(lambda v: v // 3), blue.point(lambda v: v // 3), alpha))
+        for i in range(player.get("harvest_colony_ships", 0)):
+            context.paste(harvestShip, (referenceX+145+ 90 * (player["colony_ships"] + i), 155), harvestShip)
+        if FactionData.has(player, "harvest"):
+            emblem = self.use_resized_image("images/resources/components/layouts/factionImages/hive_image.png",
+                                            (44, 44))
+            # beside the RESOURCES title: the row under the colony ships has no free space
+            context.paste(emblem, (505, 276), mask=emblem)
+            ImageDraw.Draw(context).text((555, 282), f"Harvests: {Hive.harvest_vp(player)}/{Hive.MAX_HARVEST_SCORE}",
+                                         fill="white", font=ImageFont.truetype("images/resources/arial.ttf", size=26),
+                                         stroke_width=1, stroke_fill="black")
 
 
         
@@ -1340,6 +1431,10 @@ class DrawHelper:
             alliance_image = self.use_resized_image(alliance_path, (120, 120))
             context.paste(alliance_image, (allianceX, 600), mask=alliance_image)
             allianceX += 130
+        if self.gamestate.get("queenTrophy") == player["color"]:
+            trophy = self.use_resized_image("images/resources/components/all_boards/hive_trophy.png", (120, 120))
+            context.paste(trophy, (allianceX, 600))
+            allianceX += 130
 
         faction = FactionData.artwork_name(player["name"])
         ships = ["int", "cru", "drd", "sb","orb"]
@@ -1377,6 +1472,10 @@ class DrawHelper:
                 # keep the stat header, draw the faction's own slot shape below it
                 ship_blueprint = ship_blueprint.crop((0, 0, ship_blueprint.width, 83))
                 slot_cells[ship] = self.draw_blueprint_slots(context, (2250 + 550 * slot + mod, 70), layout)
+            if ship == "sb" and FactionData.has(player, "queen"):
+                # the Queen is not a Starbase: wipe the cost circle and the word STARBASE, the class art says Queen
+                ship_blueprint = ship_blueprint.copy()
+                ship_blueprint.paste((0, 0, 0, 0), (0, 0, 172, 38))
             context.paste(ship_blueprint, (2250 + 550 * slot+mod, 70))
             counter = slot
             shipMod = PlayerShip(player, shipFullName)
@@ -1404,8 +1503,9 @@ class DrawHelper:
                                              stroke_width=stroke_width, stroke_fill=stroke_color)
             if ship =="drd":
                 mod += 5
-            text_drawable_image.text((2250 + 550 * slot+mod+10, 70), f"{cost}", color, font=font,
-                                             stroke_width=stroke_width, stroke_fill=stroke_color)
+            if not (ship == "sb" and FactionData.has(player, "queen")):  # the Queen is not bought: no cost circle
+                text_drawable_image.text((2250 + 550 * slot+mod+10, 70), f"{cost}", color, font=font,
+                                                 stroke_width=stroke_width, stroke_fill=stroke_color)
             shortF = faction
             if "terran" in shortF:
                 shortF = "terran"
@@ -1423,23 +1523,25 @@ class DrawHelper:
                 ship_image = self.use_resized_image(filepath, (120, 120))
                 if ship == "drd":
                     ship_image = ship_image.rotate(270,expand=True)
-                for shipCounter in range(player["ship_stock"][counter]):
+                # the Queen's slots fill the Starbase stock spot
+                stock = 0 if ship == "sb" and FactionData.has(player, "queen") else player["ship_stock"][counter]
+                step = min(35, 250 // max(stock - 1, 1))  # a big stock squeezes up instead of overflowing the income track
+                for shipCounter in range(stock):
                     mod = 0
                     if ship == "drd" or ship =="sb":
                         mod = 161
 
-                    context.paste(ship_image, (2670 + 550 * slot+mod, 150+35 * shipCounter), ship_image)
+                    context.paste(ship_image, (2670 + 550 * slot+mod, 150+step * shipCounter), ship_image)
 
 
 
         
-        interceptCoord = [(78, 39), (20, 87), (78, 97), (136, 87), (148, 39)]
-        cruiserCoord = [(215, 58), (271, 44), (328, 58), (215, 116), (271, 102), (328, 116), (388, 10)]
-        dreadCoord = [(435, 58), (492, 44), (550, 44), (607, 58), (435, 116),
-                        (492, 102), (550, 102), (607, 116), (628, 15)]
+        interceptCoord = list(BLUEPRINT_COORDS["interceptor"])
+        cruiserCoord = list(BLUEPRINT_COORDS["cruiser"])
+        dreadCoord = list(BLUEPRINT_COORDS["dreadnought"])
+        sbCoord = list(BLUEPRINT_COORDS["starbase"])
         if faction == "exile":
-            orbCoord = [(764, 68), (821, 40), (706, 97), (816, 100)]
-        sbCoord = [(705, 39), (821, 39), (705, 97), (763, 60), (821, 97), (815, 0)]
+            orbCoord = list(BLUEPRINT_COORDS["orbital"])
 
         if player["name"] == "Planta":
             interceptCoord.pop(2)
@@ -1451,6 +1553,8 @@ class DrawHelper:
             part_data = json.load(f)
 
         def process_parts(parts, coords, refX, square_size, shipType, cells=None):
+            muon_anchor = (self.external_part_anchor(player, shipType, coords, cells, refX, square_size)
+                           if "mus" in parts else None)
             muon_count = 0
             for counter, part in enumerate(parts):
                 is_phase_module = counter in PlayerHelper.get_phase_module_slots(
@@ -1464,38 +1568,23 @@ class DrawHelper:
                     part_path = "images/resources/components/factions/wraith_phase_module.png"
                 part_image = self.use_resized_image(part_path, (square_size,square_size+8))
                 if part == "mus":
-                    # Keep sources below the header, in a labelled column beside the blueprints.
-                    muon_column = ["interceptor", "cruiser", "dreadnought", "starbase", "orbital"].index(shipType)
-                    part_image = part_image.resize((64, 64))
-                    scaled_x = 4600 + 80 * muon_column
-                    scaled_y = 180 + muon_count * 68
-                    if muon_count == 0:
-                        text_drawable_image.text((scaled_x, 145), ships[muon_column].upper(), color, font=font)
-                    context.paste(part_image, (scaled_x, scaled_y),
-                                  mask=part_image)
+                    # external part: no slot to fill, so put it inside the blueprint it belongs to
+                    part_image = part_image.resize((MUON_SIZE, MUON_SIZE))
+                    context.alpha_composite(part_image.convert("RGBA"),
+                                            (muon_anchor[0], muon_anchor[1] + muon_count * (MUON_SIZE + 4)))
                     muon_count += 1
                     continue
+                # blend, don't paste: a masked paste copies an overlay part's alpha into the slot
                 if cells:
-                    context.paste(part_image, cells[counter], mask=part_image)
+                    context.alpha_composite(part_image.convert("RGBA"), cells[counter])
                     continue
 
                 # Scale coordinates based on square size, original square was 58
-                x, y = coords[counter]  
-                if shipType == "interceptor":
-                    y+=8
-                    x-=5
-                elif shipType == "cruiser":
-                    x+= 35
-                elif shipType == "dreadnought":
-                    x += 47
-                else:
-                    x +=78
-                    y+=8
-                scaled_x = refX + int(x * square_size / 58)  
-                scaled_y = int(y * square_size / 58)  
-                
-                # Paste the image  
-                context.paste(part_image, (scaled_x, scaled_y+50), mask=part_image)  
+                x, y = coords[counter]
+                x_off, y_off = BLUEPRINT_OFFSETS[shipType]
+                scaled_x = refX + int((x + x_off) * square_size / 58)
+                scaled_y = int((y + y_off) * square_size / 58)
+                context.alpha_composite(part_image.convert("RGBA"), (scaled_x, scaled_y + 50))
         referenceX = 2220
         sizeOfSquare = 137
         if player.get("interceptor_parts"):
@@ -1515,25 +1604,6 @@ class DrawHelper:
             process_parts(player["starbase_parts"], sbCoord,referenceX,sizeOfSquare,"starbase", slot_cells.get("sb"))
 
         draw = ImageDraw.Draw(context)
-        chip_font = ImageFont.truetype("images/resources/arial.ttf", size=15)
-        for index, ship in enumerate(["int", "cru", "drd", "sb"]):
-            if ship == "int" and not player.get("interceptor_parts"):
-                continue
-            ship_key = PlayerHelper.blueprint_key(ship)
-            chips = []
-            if player.get(f"base_{ship_key}_comp", 0):
-                chips.append(f"+{player[f'base_{ship_key}_comp']} CMP")
-            if player.get(f"base_{ship_key}_hull", 0):
-                chips.append(f"+{player[f'base_{ship_key}_hull']} HULL")
-            if player.get(f"base_{ship_key}_nrg", 0):
-                chips.append(f"{player[f'base_{ship_key}_nrg']} PWR")
-            origin_x = 2250 + 550 * index + (161 if ship == "sb" else 0) + 16
-            for chip_index, chip in enumerate(chips):
-                x = origin_x + chip_index * 78
-                y = 470
-                draw.rounded_rectangle((x, y, x + 70, y + 24), radius=5,
-                                       fill=(25, 38, 55), outline=(225, 225, 225), width=2)
-                draw.text((x + 35, y + 12), chip, (255, 255, 255), font=chip_font, anchor="mm")
         for ship, cells in slot_cells.items():
             # Spine Cannon slots keep the board's red (cannon) and yellow (augment) frame over the part
             # the augment frame sits below the cannon's, wrapping down past its slot as printed
@@ -1614,11 +1684,12 @@ class DrawHelper:
                         points += vp["vp_per_ancient_ship"]
         techTypes = ["military_tech", "grid_tech", "nano_tech"]
         tech_vp = FactionData.tech_track_vp(player)
-        for tType in techTypes:
-            count = len(player.get(tType, []))
+        for tType in techTypes[:1] if FactionData.has(player, "mind") else techTypes:
+            count = FactionData.tech_count(player, tType.replace("_tech", ""))
             if count < len(tech_vp):
                 points += tech_vp[count]
         points += self.centre_bonus(player)
+        points += Hive.harvest_vp(player) + Hive.trophy_vp(self.gamestate, player)
         if "disc_tiles_for_points" in player:
             points += player["disc_tiles_for_points"] * 2
         points += vp.get("discovery_part_vp", 0) * PlayerHelper.installed_discovery_part_count(player)
@@ -1966,7 +2037,9 @@ class DrawHelper:
         return file
 
     def show_player_ship(self, player_area, ship, factionName):
-        player_area = player_area.crop((2250, 70, 3900+424+250, 470))
+        # the Hive's 9-slot Queen blueprint is wider and taller than a standard Starbase
+        queen = FactionData.has({"name": factionName}, "queen")
+        player_area = player_area.crop((2250, 70, 4700 if queen else 3900+424+250, 520 if queen else 470))
         if "intercept" in ship:
             player_area = player_area.crop((0, 0, 424, 400))
         if "cru" in ship:
@@ -1974,7 +2047,7 @@ class DrawHelper:
         if "dread" in ship:
             player_area = player_area.crop((1100, 0, 1100+561,400))
         if "starbase" in ship or "orb" in ship:
-            player_area = player_area.crop((1800, 0, 1800+424+100, 400))
+            player_area = player_area.crop((1800, 0, 1800+424+100+(100 if queen else 0), 450 if queen else 400))
         byteData = BytesIO()
         player_area.save(byteData, format="WEBP")
         byteData.seek(0)

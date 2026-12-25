@@ -6,16 +6,17 @@ import random
 import aiohttp
 import discord
 from discord.ui import View, Button
+from Buttons.Hive import HiveButtons
 from Buttons.Influence import InfluenceButtons
 from Buttons.Population import PopulationButtons
 from Buttons.Reputation import ReputationButtons
 from Buttons.Upgrade import UpgradeButtons
-from helpers import FactionData
+from helpers import FactionData, Hive
 from helpers.DrawHelper import DrawHelper
 from helpers.EmojiHelper import Emoji
 from helpers.GamestateHelper import GamestateHelper
 from helpers.PlayerHelper import PlayerHelper
-from helpers.ShipHelper import AI_Ship, PlayerShip
+from helpers.ShipHelper import AI_Ship, PlayerShip, ship_damage_slots
 from helpers.Turtugan import Carapace
 from jproperties import Properties
 
@@ -187,12 +188,12 @@ class Combat:
         """The blueprint that pays the 2 Power for bombing: the one with the most power left."""
         player = game.getPlayerObjectFromColor(color)
         types = Combat.phase_ship_types(game, color, pos)
-        return max(types, key=lambda ship: PlayerShip(player, ship).energy, default=None)
+        return max(types, key=lambda ship: PlayerShip(player, ship, pos).energy, default=None)
 
     @staticmethod
     def phase_bombing_cost(game: GamestateHelper, color: str, pos: str):
         player = game.getPlayerObjectFromColor(color)
-        energy = max((PlayerShip(player, ship).energy
+        energy = max((PlayerShip(player, ship, pos).energy
                       for ship in Combat.phase_ship_types(game, color, pos)), default=0)
         return max(0, 2 - max(0, energy))
 
@@ -246,10 +247,20 @@ class Combat:
         return any(mode.get("planets") for mode in modes.values())
 
     @staticmethod
-    def clear_phase_module(game: GamestateHelper, pos: str):
+    def clear_phase_module(game: GamestateHelper, pos: str, keep_shift_ports: bool = False):
         tile = game.gamestate["board"].get(pos, {})
-        for key in ("phaseModes", "phaseModuleReady", "phaseModuleColors", "phaseModulePrompted"):
+        for key in ("phaseModes", "phaseModuleReady", "phaseModuleColors", "phaseModulePrompted",
+                    "shiftPortBombing"):
             tile.pop(key, None)
+        if keep_shift_ports:
+            # the battle's shift ports still arm the population roll; the next combat here clears them
+            game.update()
+            return
+        for color in tile.pop("shiftPortColors", []):
+            ports = game.getPlayerObjectFromColor(color).get("shiftPorts", {})
+            ports.pop(pos, None)
+            if not ports:
+                game.getPlayerObjectFromColor(color).pop("shiftPorts", None)
         game.update()
 
     @staticmethod
@@ -274,10 +285,12 @@ class Combat:
         tile.pop("nineLivesPending", None)
         tile.pop("nineLivesRiftBackfire", None)
         tile.pop("nineLivesOldLength", None)
+        tile.pop("gnatsPending", None)
         tile.pop("lyraRerollPending", None)
         tile.pop("lyraRerollToken", None)
         tile.pop("rolledSteps", None)
         tile.pop("currentSpeed", None)
+        tile.pop("unresolvedHits", None)  # a leftover count would block every roll
         game.setCurrentRoller(None, pos)
         for side in sides:
             for player in side:
@@ -296,8 +309,29 @@ class Combat:
             await Combat.promptNextSpeed(game, pos, channel, False)
 
     @staticmethod
+    async def validateCombatPlayers(game: GamestateHelper, channel):
+        colors = {player.get("color") for player in game.gamestate["players"].values()}
+        is_valid = True
+        for pos, tile in game.gamestate["board"].items():
+            unit_colors = {unit.split("-")[0] for unit in tile.get("player_ships", [])}
+            owner = tile.get("owner")
+            if owner:
+                unit_colors.add(owner)
+            missing = unit_colors - colors - {"ai"}
+            if missing:
+                is_valid = False
+                await channel.send(
+                    f"Combat and upkeep are blocked: {', '.join(sorted(missing))} in position {pos} "
+                    f"(system {tile['sector']}) has no matching player. "
+                    "Correct the player colors or units in the game save, then retry Pass "
+                    "or `/game start_combats`.")
+        return is_valid
+
+    @staticmethod
     async def startCombatThreads(game: GamestateHelper, interaction: discord.Interaction):
         channel = interaction.channel
+        if not await Combat.validateCombatPlayers(game, channel):
+            return False
         role = discord.utils.get(interaction.guild.roles, name=game.gamestate["game_id"])
         tiles = Combat.findTilesInConflict(game)
         game.createRoundNum()
@@ -373,6 +407,8 @@ class Combat:
                            "you may use this to drop population after taking control of the sector.")
                 asyncio.create_task(thread2.send(message, view=view3))
             else:
+                if Combat.shift_port_ships(game, winner, pos):
+                    await Combat.offerBombingShiftPorts(game, thread2, pos, winner)
                 view = View()
                 view.add_item(Button(label="Roll to Destroy Population", style=discord.ButtonStyle.green,
                                      custom_id=f"FCID{winner}_rollDice_{pos}_{winner}_1000_deleteMsg"))
@@ -434,6 +470,7 @@ class Combat:
                 p2 = game.getPlayerObjectFromColor(color2)
                 message += p2["player_name"] + "\n"
             asyncio.create_task(interaction.channel.send(message, view=view4))
+        return True
 
     @staticmethod
     def getCombatantShipsBySpeed(game: GamestateHelper, colorOrAI: str, playerShipsList, pos):
@@ -457,7 +494,7 @@ class Combat:
                     ships.append((ship.speed, unit))
                 else:
                     player = game.get_player_from_color(colorOrAI)
-                    ship = PlayerShip(game.gamestate["players"][player], unitType)
+                    ship = PlayerShip(game.gamestate["players"][player], unitType, pos)
                     ships.append((ship.speed + Combat.phase_mode(
                         game, colorOrAI, pos, Combat.translateShipAbrToName(unitType)).get("speed", 0)
                         + Combat.solitary_hunter_bonus(game, pos, colorOrAI),
@@ -574,6 +611,7 @@ class Combat:
         """The computer total with the parts that make it up, and why Pounce is missing."""
         solitary = Combat.solitary_hunter_bonus(game, pos, colorOrAI)
         pounce = Combat.pounce_hit(game, pos, colorOrAI, speed)
+        hive = Hive.mind_bonus(game, pos, colorOrAI, shipModel.ship_type) if shipModel is not None else 0
         msg = f"\nThis ship type has a +{computer} computer"
         parts = []
         if shipModel is None:
@@ -588,14 +626,19 @@ class Combat:
             if shipModel.base_computer:
                 label = FactionData.of(shipModel.player).get("offboard_computer_label", "off-board")
                 parts.append(f"+{shipModel.base_computer} {label}")
-            phase = computer - shipModel.computer - solitary - pounce
+            phase = computer - shipModel.computer - solitary - pounce - hive
             if phase:
                 parts.append(f"+{phase} Phase Module")
         parts += [f"+{value} from {name}" for name, value in
-                  (("Solitary Hunter", solitary), ("Pounce", pounce)) if value]
+                  (("Solitary Hunter", solitary), ("Pounce", pounce), ("Hive Mind", hive)) if value]
         if parts:
             msg += ": " + (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0])
         msg += "."
+        if colorOrAI != "ai" and FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "bloodlust"):
+            msg += "\nBloodlust: +1 to Hit after shields, and always hits on a 5 or 6."
+        elif any(c != "ai" and FactionData.has(game.getPlayerObjectFromColor(c), "bloodlust")
+                 for c in Combat.findPlayersInTile(game, pos)):
+            msg += "\nBloodlust: Dread ships are hit with +1 after shields, and always on a 5 or 6."
         if (speed < 90 and not pounce and game.gamestate["board"][pos].get("engagementRound", 1) == 1
                 and FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "pounce")):
             msg += "\nPounce does not apply: the other side shoots first in this engagement round."
@@ -627,7 +670,7 @@ class Combat:
                             ships.append((ship.speed+99, owner))
                 else:
                     player = game.get_player_from_color(owner)
-                    ship = PlayerShip(game.gamestate["players"][player], unitType)
+                    ship = PlayerShip(game.gamestate["players"][player], unitType, pos)
                     # a weaponless Harvester cannot shoot; it can still be targeted
                     if (FactionData.has(game.gamestate["players"][player], "harvester")
                             and unitType == "sb" and not ship.dice and not ship.missile):
@@ -677,10 +720,24 @@ class Combat:
         unit, _, slot = ship.partition(":")
         owner, shipType = unit.split("-", 1)
         suffix, emoji = Combat.getCombatantTag(game, pos, owner)
-        label = f"Hit {Combat.translateShipAbrToName(shipType)}{suffix}"
+        label = f"Hit {Combat.shipLabel(game, owner, shipType)}{suffix}"
         if slot:
-            label += f" #{int(slot) + 1} ({game.ship_damage(pos, ship)} damage)"
+            hp = Combat.ship_hp(game, owner, shipType)
+            label += f" #{int(slot) + 1} ({hp - game.ship_damage(pos, ship)}/{hp} HP)"
         return label, emoji
+
+    @staticmethod
+    def ship_hp(game: GamestateHelper, owner: str, shipType: str):
+        """A ship's printed hull as hit points: it is destroyed above its hull value."""
+        if owner == "ai":
+            advanced = game.gamestate["advanced_ai"]
+            worldsafar = game.gamestate["wa_ai"]
+            if shipType + "_type" in game.gamestate:
+                advanced = "adv" in game.gamestate[shipType + "_type"]
+                worldsafar = "wa" in game.gamestate[shipType + "_type"]
+            return AI_Ship(shipType, advanced, worldsafar).hull + 1
+        player = game.get_player_from_color(owner)
+        return PlayerShip(game.gamestate["players"][player], shipType).hull + 1
 
     @staticmethod
     def targetChoiceView(game, pos, targets, custom_id):
@@ -700,11 +757,16 @@ class Combat:
         return view
 
     @staticmethod
-    def getPopulationTargetView(colorOrAI: str, pos: str, cubes):
+    def getPopulationTargetView(game: GamestateHelper, colorOrAI: str, pos: str, cubes):
         view = View()
+        harvested = game.gamestate["board"][pos].get("harvestTypes", {})
         for count, cube in enumerate(cubes):
             advanced = "advanced " if "adv" in cube else ""
-            label = f"Hit {advanced}{cube.replace('adv', '')} population"
+            # a Harvested square holds another cube type than its printed colour
+            slots = [i + 1 for i, n in enumerate(game.gamestate["board"][pos][f"{cube}_pop"]) if n > 0]
+            nth = cubes[:count].count(cube)
+            actual = harvested.get(f"{cube}{slots[nth]}") if nth < len(slots) else None
+            label = f"Hit {actual or advanced + cube.replace('adv', '')} population"
             view.add_item(Button(label=label, style=discord.ButtonStyle.gray,
                                  custom_id=f"FCID{colorOrAI}_killPop_{pos}_{cube}_{count}"))
         return view
@@ -715,11 +777,14 @@ class Combat:
                                      ignore_shields: bool = False):
         players = Combat.findPlayersInTile(game, pos)
         hittableShips = []
-        if dieVal == 1 or dieVal + computerVal < 6:
+        if dieVal == 1 or dieVal + computerVal + 2 < 6:  # +2: the most Bloodlust can add
             return hittableShips
+        # Bloodlust: +1 to Hit for a Dread roller and +1 to be Hit for a Dread target, after shields,
+        # with a floor of 5 (the Armada hit and are hit on at least a 5). Face 1 never hits.
+        bloodlust = colorOrAI != "ai" and FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "bloodlust")
         if len(players) < 2:
             if speed == 1000:
-                if dieVal == 6 or dieVal + computerVal > 5:
+                if dieVal == 6 or dieVal + computerVal + bloodlust > 5 or (bloodlust and dieVal == 5):
                     for pop in PopulationButtons.findFullPopulation(game, pos):
                         hittableShips.append(pop)
             return hittableShips
@@ -756,14 +821,17 @@ class Combat:
                     shipModel = AI_Ship(unitType, advanced, worldsafar)
                 else:
                     player = game.get_player_from_color(opponent)
-                    shipModel = PlayerShip(game.gamestate["players"][player], ship[1])
+                    shipModel = PlayerShip(game.gamestate["players"][player], ship[1], pos)
                 shieldVal = shipModel.shield
                 if opponent != "ai":
                     shieldVal += Combat.phase_mode(
                         game, opponent, pos, Combat.translateShipAbrToName(ship[1])).get("shield", 0)
+                    shieldVal += Hive.queen_shield(game, pos, opponent, ship[1])
                 if ignore_shields:
                     shieldVal = 0
-                if dieVal == 6 or dieVal + computerVal - shieldVal > 5:
+                bonus = bloodlust + (opponent != "ai" and FactionData.has(
+                    game.getPlayerObjectFromColor(opponent), "bloodlust"))
+                if dieVal == 6 or (bonus and dieVal == 5) or dieVal + computerVal - shieldVal + bonus > 5:
                     ship_type = ship[1]
                     if "-" in ship_type:
                         temp = ship_type.split("-")
@@ -772,7 +840,7 @@ class Combat:
         return hittableShips
 
     @staticmethod
-    async def sendCombatReports(channel, reports):
+    async def sendCombatReports(channel, reports, game=None):
         text = "\n".join(reports)
         while text:
             split_at = text.rfind("\n", 0, 2001) if len(text) > 2000 else len(text)
@@ -784,6 +852,8 @@ class Combat:
                 logging.getLogger(__name__).exception("Failed to send combat report")
             text = text[split_at:].lstrip("\n")
         reports.clear()
+        if game:
+            await HiveButtons.offerLocks(game, channel)  # a Queen death prompt follows its destruction message
 
     @staticmethod
     async def offerHitPrompt(game: GamestateHelper, interaction: discord.Interaction, pos: str,
@@ -795,7 +865,7 @@ class Combat:
         targets = [target for ship in hittableShips for target in game.damage_targets(pos, ship)]
         if len(targets) > 1:
             if reports is not None:
-                await Combat.sendCombatReports(interaction.channel, reports)
+                await Combat.sendCombatReports(interaction.channel, reports, game)
             damage = int(str(dieDam).rstrip("!"))
             bypass = str(dieDam).endswith("!")
             applied = {damage if bypass else Carapace.incoming_damage(
@@ -857,7 +927,7 @@ class Combat:
                 has_weapon = bool(AI_Ship(ship_type, advanced, worldsafar).dice)
             else:
                 player = game.get_player_from_color(color)
-                has_weapon = bool(PlayerShip(game.gamestate["players"][player], ship_type).dice)
+                has_weapon = bool(PlayerShip(game.gamestate["players"][player], ship_type, pos).dice)
             if has_weapon:
                 return False
         return True
@@ -916,6 +986,7 @@ class Combat:
 
         await interaction.channel.send("The stalemate destroyed the attacking ships."
                                        + (f" Call To Arms gained {gained} materials." if gained else ""))
+        await HiveButtons.offerLocks(game, interaction.channel)
         await Combat.checkCombatEnd(game, interaction, pos, old_length)
 
     @staticmethod
@@ -989,7 +1060,7 @@ class Combat:
                 shownShips.append(ship)
                 owner = ship.split("-")[0]
                 shipType = ship.split("-")[1]
-                view.add_item(Button(label=f"Remove {owner} {Combat.translateShipAbrToName(shipType)}",
+                view.add_item(Button(label=f"Remove {owner} {Combat.shipLabel(game, owner, shipType)}",
                                      style=discord.ButtonStyle.red, custom_id=f"{checker}removeThisUnit_{pos}_{ship}"))
         view.add_item(Button(label="Delete This", style=discord.ButtonStyle.red, custom_id="deleteMsg"))
         return view
@@ -1009,7 +1080,7 @@ class Combat:
         game.remove_units([unit], pos)
         if owner == "ai":
             owner = "AI"
-        message = f"{player['player_name']} removed 1 {owner} {Combat.translateShipAbrToName(unit)}."
+        message = f"{player['player_name']} removed 1 {owner} {Combat.shipLabel(game, unit.split('-')[0], unit)}."
         await interaction.channel.send(message)
         view = Combat.getRemovalButtons(game, pos, player)
         await interaction.message.edit(view=view)
@@ -1161,7 +1232,7 @@ class Combat:
         for _speed, shipType, _amount in Combat.getCombatantShipsBySpeed(game, colorOrAI, player_ships, pos):
             ship = colorOrAI + "-" + shipType
             player = game.get_player_from_color(colorOrAI)
-            shipModel = PlayerShip(game.gamestate["players"][player], shipType)
+            shipModel = PlayerShip(game.gamestate["players"][player], shipType, pos)
             if "pink" not in shipModel.dice:
                 continue
             for target in game.damage_targets(pos, ship):
@@ -1211,7 +1282,7 @@ class Combat:
                 model = AI_Ship(ship_type, advanced, worldsafar)
             else:
                 player = game.get_player_from_color(owner)
-                model = PlayerShip(game.gamestate["players"][player], ship_type)
+                model = PlayerShip(game.gamestate["players"][player], ship_type, pos)
             models[target] = model
             initial_damage[target] = sorted(
                 (game.ship_damage(pos, ship) for ship in game.damage_targets(pos, target)), reverse=True)
@@ -1269,7 +1340,7 @@ class Combat:
                                                              pos, totalDamage):
             buttonID = f"assignHitTo_{pos}_{colorOrAI}_{ship}_1_{damage}"
             await Combat.assignHitTo(game, buttonID, interaction, False, deferEnd=deferEnd, reports=reports)
-        await Combat.sendCombatReports(interaction.channel, reports)
+        await Combat.sendCombatReports(interaction.channel, reports, game)
 
     @staticmethod
     async def resolvePendingRiftBackfire(game: GamestateHelper, colorOrAI, interaction: discord.Interaction,
@@ -1297,6 +1368,8 @@ class Combat:
         update = False
         reports = []
         for ship in ships:
+            if not Combat.salvoStillRunning(game, pos, speed, colorOrAI):
+                break  # an earlier ship type in this salvo already ended the battle
             if ship[0] == speed or int(ship[0]+99) == speed:
                 unitType = ship[1].split("-")[1]
                 advanced = game.gamestate["advanced_ai"]
@@ -1317,7 +1390,7 @@ class Combat:
                     missiles = "missiles on initiative " + str(speed-99)+" "
                     nonMissiles = ""
                 msg = (f"{name} rolled the following {missiles}with their {ship[2]}"
-                       f" {Combat.translateShipAbrToName(ship[1])}{'' if ship[2] == 1 else 's'}{nonMissiles}:\n")
+                       f" {Combat.shipLabel(game, colorOrAI, ship[1])}{'' if ship[2] == 1 else 's'}{nonMissiles}:\n")
                 dieNums = []
                 msg2 = "\n"
                 for x in range(ship[2]):
@@ -1351,7 +1424,7 @@ class Combat:
                         reports.append(message)
                     nineLives = Combat.nine_lives_target(game, pos, colorOrAI, hittableShips)
                     if nineLives and oldNumPeeps == len(Combat.findPlayersInTile(game, pos)):
-                        await Combat.sendCombatReports(interaction.channel, reports)
+                        await Combat.sendCombatReports(interaction.channel, reports, game)
                         await Combat.offerNineLives(game, interaction, pos, nineLives, {
                             "roller": colorOrAI, "computer": shipModel.computer, "speed": speed,
                             "dieNum": dieNum, "hits": [dieDam], "dieColor": die[2],
@@ -1362,7 +1435,7 @@ class Combat:
                         update = True
                         buttonID = f"assignHitTo_{pos}_{colorOrAI}_{target}_{dieNum}_{dieDam}"
                         await Combat.assignHitTo(game, buttonID, interaction, False, reports=reports)
-        await Combat.sendCombatReports(interaction.channel, reports)
+        await Combat.sendCombatReports(interaction.channel, reports, game)
         hitsToAssign = 0
         if "unresolvedHits" in game.gamestate["board"][pos]:
             hitsToAssign = game.gamestate["board"][pos]["unresolvedHits"]
@@ -1403,7 +1476,7 @@ class Combat:
             if speed == 1000:
                 msg = (f"{interaction.user.name}, choose what population to hit"
                         f" with the die that rolled a {dieNum}.")
-                view = Combat.getPopulationTargetView(colorOrAI, pos, hittableShips)
+                view = Combat.getPopulationTargetView(game, colorOrAI, pos, hittableShips)
                 asyncio.create_task(interaction.channel.send(msg, view=view))
             else:
                 update = True
@@ -1478,6 +1551,9 @@ class Combat:
                 await interaction.channel.send("That initiative step is no longer valid. Use the current prompt.")
                 return
         if speed != 1000:
+            if tile.get("unresolvedHits", 0) > 0:
+                await interaction.channel.send("Assign the pending hits before rolling again.")
+                return
             step = [speed, colorOrAI]
             rolled = tile.get("rolledSteps", [])
             if step in rolled:
@@ -1516,15 +1592,18 @@ class Combat:
         counter = 0
         deferred_nine_lives = set()
         for ship in ships:
+            if not Combat.salvoStillRunning(game, pos, speed, colorOrAI):
+                break  # an earlier ship type in this salvo already ended the battle
             if ship[0] == speed or speed == (ship[0]+99) or speed == 1000:
                 name = game.getPlayerObjectFromColor(colorOrAI)["player_name"]
                 player = game.get_player_from_color(colorOrAI)
                 rollerType = ship[1]
-                shipModel = PlayerShip(game.gamestate["players"][player], rollerType)
+                shipModel = PlayerShip(game.gamestate["players"][player], rollerType, pos)
                 phase = Combat.phase_mode(game, colorOrAI, pos, Combat.translateShipAbrToName(rollerType))
                 computerVal = (shipModel.computer + phase.get("comp", 0)
                                + Combat.solitary_hunter_bonus(game, pos, colorOrAI)
-                               + Combat.pounce_hit(game, pos, colorOrAI, speed))
+                               + Combat.pounce_hit(game, pos, colorOrAI, speed)
+                               + Hive.mind_bonus(game, pos, colorOrAI, rollerType))
                 ignoreShields = bool(phase.get("ignore"))
                 dice = shipModel.dice
                 sources = shipModel.dice_sources
@@ -1554,10 +1633,11 @@ class Combat:
                     nonMissiles = " against the population"
                 shipCount = ship[2]
                 msg = (f"{name} rolled the following {missiles}with their {shipCount}"
-                       f" {Combat.translateShipAbrToName(ship[1])}{'' if shipCount == 1 else 's'}{nonMissiles}:\n")
+                       f" {Combat.shipLabel(game, colorOrAI, ship[1])}{'' if shipCount == 1 else 's'}{nonMissiles}:\n")
                 dieNums = []
                 msg2 = "\n"
                 shipRiftBackfire = 0
+                bombed_interceptors = set()
                 shielded = Carapace.engaged(game, pos, colorOrAI, shipModel.ship_type)
                 for x in range(ship[2]):
                     for die_index, die in enumerate(dice):
@@ -1604,7 +1684,7 @@ class Combat:
                         die_total = sum(hits)
                         # A Rift miss can still backfire or be rerolled by Lyra.
                         for hit in hits or ([0] if die == "pink" else []):
-                            dieNums.append([random_number, hit, die, source, roll_id, die_total])
+                            dieNums.append([random_number, hit, die, source, roll_id, die_total, x])
                 if computerVal > 0:
                     msg += Combat.computer_message(game, pos, colorOrAI, speed, computerVal, shipModel)
                 if (FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "built_for_war")
@@ -1755,9 +1835,15 @@ class Combat:
                                                                                     ignoreShields)
                         if len(hittableShips) > 0:
                             if speed == 1000:
+                                if (shipModel.ship_type == "interceptor"
+                                        and FactionData.has(shipModel.player, "gnats")):
+                                    # Count successful hits per ship, after resolving any Rift backfire.
+                                    if die[6] in bombed_interceptors:
+                                        continue
+                                    bombed_interceptors.add(die[6])
                                 msg = (f"{interaction.user.name}, choose what population to hit"
                                        f" with the die that rolled a {dieNum}.")
-                                view = Combat.getPopulationTargetView(colorOrAI, pos, hittableShips)
+                                view = Combat.getPopulationTargetView(game, colorOrAI, pos, hittableShips)
                                 asyncio.create_task(interaction.channel.send(msg, view=view))
                             else:
                                 update = True
@@ -1775,7 +1861,7 @@ class Combat:
                                                                 dieNum, dieDam, counter=counter,
                                                                 deferEnd=salvo_defer, reports=reports)
                                 deferredEnd = deferredEnd or salvo_defer
-                    await Combat.sendCombatReports(interaction.channel, reports)
+                    await Combat.sendCombatReports(interaction.channel, reports, game)
                     if shipRiftBackfire > 0:
                         await Combat.applyRiftBackfire(game, colorOrAI, interaction, pos, shipRiftBackfire,
                                                        deferEnd=True)
@@ -1852,7 +1938,7 @@ class Combat:
             for index, miss in enumerate(state["misses"]):
                 if miss[3] != "pink" and state["sixes"].get(miss[0]):
                     view.add_item(Button(
-                        label=f"Convert a {Combat.translateShipAbrToName(miss[0])} miss ({miss[2]} damage)",
+                        label=f"Convert a {Combat.shipLabel(game, color, miss[0])} miss ({miss[2]} damage)",
                         style=discord.ButtonStyle.green,
                         custom_id=f"FCID{color}_wolfPackConvert_{pos}_{index}"))
             view.add_item(Button(label="Save a Reroll", style=discord.ButtonStyle.blurple,
@@ -1873,7 +1959,7 @@ class Combat:
                 for index in rerollable:
                     miss = state["misses"][index]
                     view.add_item(Button(
-                        label=f"Reroll a {Combat.translateShipAbrToName(miss[0])} miss",
+                        label=f"Reroll a {Combat.shipLabel(game, color, miss[0])} miss",
                         style=discord.ButtonStyle.green,
                         custom_id=f"FCID{color}_wolfPackReroll_{pos}_{index}"))
                 view.add_item(Button(label="Decline", style=discord.ButtonStyle.red,
@@ -1951,7 +2037,7 @@ class Combat:
             save()
             await interaction.channel.send(
                 f"{player['player_name']} used Wolf Pack: the"
-                f" {Combat.translateShipAbrToName(pool)} miss counts as a"
+                f" {Combat.shipLabel(game, color, pool)} miss counts as a"
                 f" {Combat.die_face(interaction, miss[3], 6)}, so it hits.")
             await targets_for(6, 0, miss[2], miss[3], miss[5], miss[6], miss[7])
         elif kind == "wolfPackSave":
@@ -1983,7 +2069,7 @@ class Combat:
             save()
             await interaction.channel.send(
                 f"{player['player_name']} used Wolf Pack to reroll the"
-                f" {Combat.translateShipAbrToName(miss[0])} miss:"
+                f" {Combat.shipLabel(game, color, miss[0])} miss:"
                 f" {Combat.die_face(interaction, miss[3], roll)}.")
             await targets_for(roll, miss[4], damage, miss[3], miss[5], miss[6], miss[7])
         elif kind == "wolfPackTarget":
@@ -2136,7 +2222,7 @@ class Combat:
             if hittableShips and speed == 1000:
                 await interaction.channel.send(
                     f"{interaction.user.name}, choose what population to hit with the die that rolled a {dieNum}.",
-                    view=Combat.getPopulationTargetView(colorOrAI, pos, hittableShips))
+                    view=Combat.getPopulationTargetView(game, colorOrAI, pos, hittableShips))
             elif hittableShips:
                 nineLives = Combat.nine_lives_target(game, pos, colorOrAI, hittableShips)
                 if (dieColor != "pink" and nineLives
@@ -2168,7 +2254,7 @@ class Combat:
             shipType = option.split("-")[1]
             shipOwner = option.split("-")[0]
             player = game.get_player_from_color(shipOwner)
-            shipModel = PlayerShip(game.gamestate["players"][player], shipType)
+            shipModel = PlayerShip(game.gamestate["players"][player], shipType, pos)
             if ableToKillSomething:
                 if dieDam + damageOnShip > shipModel.hull and shipModel.cost > oldShipVal:
                     oldShipVal = shipModel.cost
@@ -2264,7 +2350,7 @@ class Combat:
                 await interaction.channel.send(
                     f"{interaction.user.name}, choose what population to hit"
                     f" with the die that rolled a {dieNum}.",
-                    view=Combat.getPopulationTargetView(roller, pos, hittable))
+                    view=Combat.getPopulationTargetView(game, roller, pos, hittable))
         elif hittable:
             nineLives = Combat.nine_lives_target(game, pos, roller, hittable)
             if nineLives:
@@ -2421,18 +2507,38 @@ class Combat:
         await interaction.message.edit(view=None)
 
     @staticmethod
+    def gnats_cube_cap(game: GamestateHelper, pos: str, color: str):
+        """Gnats: a bombing made only of Swarm Interceptors destroys at most one cube per Interceptor."""
+        if color == "ai" or not FactionData.has(game.getPlayerObjectFromColor(color), "gnats"):
+            return None
+        fleet = [ship.split("-")[1] for ship in game.gamestate["board"][pos]["player_ships"]
+                 if ship.startswith(color + "-") and "orb" not in ship and "mon" not in ship]
+        return len(fleet) if fleet and set(fleet) == {"int"} else None
+
+    @staticmethod
     async def killPop(game: GamestateHelper, buttonID: str, interaction: discord.Interaction, player):
         pos = buttonID.split("_")[1]
         cube = buttonID.split("_")[2]
-        owner = game.gamestate["board"][pos]["owner"]
+        tile = game.gamestate["board"][pos]
+        owner = tile["owner"]
         advanced = ""
         if "adv" in cube:
             advanced = "advanced "
+        cap = Combat.gnats_cube_cap(game, pos, player["color"])
+        if cap is not None:
+            kills = tile.get("gnatsPopKills", [0, 0])
+            kills = kills[1] if kills[0] == game.gamestate["roundNum"] else 0
+            if kills >= cap:
+                await interaction.channel.send(f"{player['player_name']}, Gnats: each Interceptor can destroy only"
+                                               " one planet, so this hit destroys nothing.")
+                await interaction.message.delete()
+                return
+            tile["gnatsPopKills"] = [game.gamestate["roundNum"], kills + 1]
         msg = f"{player['username']} hit {advanced + cube.replace('adv', '')} population."
         await interaction.channel.send(msg)
+        had_population = any(count > 0 for count in tile[f"{cube}_pop"])
         game.remove_pop([cube + "_pop"], pos, game.get_player_from_color(owner), True)
-        if (cube.replace("adv", "") in ("money", "science", "material", "orbital", "disc")
-                and PlayerHelper.capture_wraith_soul(player, game.gamestate["board"][pos])):
+        if had_population and PlayerHelper.capture_wraith_soul(player, tile):
             game.update_player(PlayerHelper(game.get_player_from_color(player["color"]), player))
             await interaction.channel.send(
                 PlayerHelper.wraith_soul_message(player, game.get_tile_label(pos)))
@@ -2462,7 +2568,7 @@ class Combat:
                         repaired = 0
                         player = game.get_player_from_color(playerColor)
                         for ship in Combat.getCombatantShipsBySpeed(game, playerColor, ships, pos):
-                            shipModel = PlayerShip(game.gamestate["players"][player], ship[1])
+                            shipModel = PlayerShip(game.gamestate["players"][player], ship[1], pos)
                             shipName = playerColor + "-" + ship[1]
                             if shipModel.repair > 0:
                                 for target in game.damage_targets(pos, shipName):
@@ -2475,7 +2581,7 @@ class Combat:
                     continue
                 for ship in Combat.getCombatantShipsBySpeed(game, playerColor, ships, pos):
                     player = game.get_player_from_color(playerColor)
-                    shipModel = PlayerShip(game.gamestate["players"][player], ship[1])
+                    shipModel = PlayerShip(game.gamestate["players"][player], ship[1], pos)
                     shipName = playerColor + "-" + ship[1]
                     if shipModel.repair > 0 and game.ship_damage(pos, shipName) > 0:
                         game.repair_damage(shipName, pos)
@@ -2489,6 +2595,16 @@ class Combat:
         tile = game.gamestate["board"][pos]
         present = set(Combat.findPlayersInTile(game, pos))
         return all(present.intersection(Combat.sideOf(tile.get(side))) for side in ("attacker", "defender"))
+
+    @staticmethod
+    def salvoStillRunning(game: GamestateHelper, pos: str, speed: int, colorOrAI: str):
+        """Whether this salvo may go on to its next ship type. The earlier types' hits
+        resolve inside the same salvo, so they may have ended the battle or its pairing."""
+        if speed == 1000:  # population bombing has no pairing
+            return True
+        tile = game.gamestate["board"][pos]
+        return (len(Combat.currentPairing(game, pos)) == 2
+                and [tile.get("currentSpeed"), tile.get("currentRoller")] == [speed, colorOrAI])
 
     @staticmethod
     async def refreshCombatPrompt(game: GamestateHelper, pos: str, channel, restart: bool = False):
@@ -2572,7 +2688,7 @@ class Combat:
             return
         tile = game.gamestate["board"].get(pos, {})
         if (Carapace.has_pending_missiles(game, pos) or Combat.has_pending_nine_lives(game, pos)
-                or tile.get("lyraRerollPending") or Combat.technoMagicPending(game, pos)
+                or tile.get("gnatsPending") or tile.get("lyraRerollPending") or Combat.technoMagicPending(game, pos)
                 or (tile.get("phaseModuleColors") and not tile.get("phaseModulePrompted"))):
             return
         if (game.game_id, pos) in AUTO_ROLLING:
@@ -2695,11 +2811,13 @@ class Combat:
         player_ships = tile_map[pos]["player_ships"][:]
         # fixed before any ship leaves, or the last Hegemony ship gains +1 and stays behind
         solitary = Combat.solitary_hunter_bonus(game, pos, colorOrAI)
+        player = game.get_player_from_color(colorOrAI)
+        queen = FactionData.has(game.gamestate["players"].get(player), "queen")  # the Queen retreats like a ship
         for ship in player_ships:
-            if colorOrAI in ship and "orb" not in ship and "mon" not in ship and "sb" not in ship:
+            if colorOrAI in ship and "orb" not in ship and "mon" not in ship and ("sb" not in ship or queen):
                 shiptype = ship.split("-")[1]
                 player = game.get_player_from_color(colorOrAI)
-                shipM = PlayerShip(game.gamestate["players"][player], shiptype)
+                shipM = PlayerShip(game.gamestate["players"][player], shiptype, pos)
                 if (shipM.speed + Combat.phase_mode(
                         game, colorOrAI, pos, Combat.translateShipAbrToName(shiptype)).get("speed", 0)
                         + solitary
@@ -2726,7 +2844,8 @@ class Combat:
     def has_retreatable_ship(game: GamestateHelper, pos: str, color: str, speed):
         ships = game.gamestate["board"][pos].get("player_ships", [])
         for ship_speed, unit_type, _count in Combat.getCombatantShipsBySpeed(game, color, ships, pos):
-            if ship_speed == int(speed) and unit_type != "sb":
+            if ship_speed == int(speed) and (unit_type != "sb"
+                                             or FactionData.has(game.getPlayerObjectFromColor(color), "queen")):
                 return True
         return False
 
@@ -2954,7 +3073,7 @@ class Combat:
                 game, color, game.gamestate["board"][pos].get("player_ships", []), pos):
             if speed2 != speed:
                 continue
-            ship = PlayerShip(game.gamestate["players"][player], ship_type)
+            ship = PlayerShip(game.gamestate["players"][player], ship_type, pos)
             augment = ship.spine_augment()
             if not augment:
                 continue
@@ -2992,7 +3111,7 @@ class Combat:
         player = game.getPlayerObjectFromColor(color)
         modes = dict(game.gamestate["board"].get(pos, {}).get("phaseModes", {}).get(color, {}))
         modes[ship_type] = record
-        return all(mode.get("cost", 0) <= max(0, PlayerShip(player, ship).energy)
+        return all(mode.get("cost", 0) <= max(0, PlayerShip(player, ship, pos).energy)
                    for ship, mode in modes.items())
 
     @staticmethod
@@ -3007,7 +3126,7 @@ class Combat:
                              custom_id=f"FCID{color}_phaseModuleDone_{pos}_{color}"))
         view.add_item(Button(label="Clear All & Start Combat", style=discord.ButtonStyle.red,
                              custom_id=f"FCID{color}_phaseModuleNone_{pos}_{color}"))
-        power = ", ".join(f"{ship_type.capitalize()} {max(0, PlayerShip(player, ship_type).energy)}"
+        power = ", ".join(f"{ship_type.capitalize()} {max(0, PlayerShip(player, ship_type, pos).energy)}"
                           for ship_type in types)
         content = (f"{player['player_name']}, declare Phase Module options for this combat. "
                    f"Blueprint power: {power}. "
@@ -3036,7 +3155,7 @@ class Combat:
                              custom_id=f"FCID{color}_phaseModuleReset_{pos}_{color}_{ship_type}"))
         view.add_item(Button(label="Back", style=discord.ButtonStyle.gray,
                              custom_id=f"FCID{color}_phaseModuleBack_{pos}_{color}"))
-        remaining = max(0, PlayerShip(player, ship_type).energy - mode.get("cost", 0))
+        remaining = max(0, PlayerShip(player, ship_type, pos).energy - mode.get("cost", 0))
         content = (f"{player['player_name']}, {ship_type.capitalize()}: "
                    f"{remaining} unused blueprint energy; "
                    f"Declared: {mode.get('cost', 0)} power.")
@@ -3062,6 +3181,7 @@ class Combat:
         tile = game.gamestate["board"][pos]
         pairing = Combat.sideOf(tile.get("attacker")) + Combat.sideOf(tile.get("defender"))
         colors = []
+        shift_colors = []
         for color in pairing:
             if color == "ai":
                 continue
@@ -3069,14 +3189,21 @@ class Combat:
             if (FactionData.has(player, "phase_module")
                     and Combat.phase_ship_types(game, color, pos)):
                 colors.append(color)
-        if not colors:
+            if Combat.shift_port_ships(game, color, pos):
+                shift_colors.append(color)
+        if not colors and not shift_colors:
             return False
-        tile["phaseModuleColors"] = colors
+        # the Spiral's shift ports wait on the same ready/prompted flags as the Phase Module
+        tile["phaseModuleColors"] = colors + shift_colors
+        tile["shiftPortColors"] = shift_colors
         tile["phaseModuleReady"] = {}
         tile["phaseModes"] = {}
         game.update()
         for color in colors:
             content, view = Combat.phase_module_main_view(game, color, pos)
+            await channel.send(content, view=view)
+        for color in shift_colors:
+            content, view = Combat.shift_port_view(game, color, pos)
             await channel.send(content, view=view)
         return True
 
@@ -3181,11 +3308,143 @@ class Combat:
             content=(f"{player['player_name']} has finished declaring Phase Module options. "
                      f"{Combat.phase_declaration_summary(game, color, pos)}"),
             view=None)
-        if (all(ready.get(color2) for color2 in colors)
+        await Combat.promptWhenDeclared(game, pos, interaction.channel)
+
+    @staticmethod
+    async def promptWhenDeclared(game: GamestateHelper, pos: str, channel):
+        """Start initiative once every Phase Module and shift port declaration is in."""
+        tile = game.gamestate["board"][pos]
+        if (all(tile.get("phaseModuleReady", {}).get(color) for color in tile.get("phaseModuleColors", []))
                 and not tile.get("phaseModulePrompted")):
             tile["phaseModulePrompted"] = True
             game.update()
-            await Combat.promptNextSpeed(game, pos, interaction.channel, False)
+            await Combat.promptNextSpeed(game, pos, channel, False)
+
+    SHIFT_PARTS = {1: ("ioc", "hul", "elc"), 5: ("plc", "imh", "poc")}
+
+    @staticmethod
+    def shift_port_options(player):
+        """Ion Cannon/Hull/Basic Computer, becoming Plasma Cannon/Improved Hull/Positron after the 5th technology."""
+        return Combat.SHIFT_PARTS[5 if FactionData.tech_count(player, "military") >= 5 else 1]
+
+    @staticmethod
+    def shift_port_ships(game: GamestateHelper, color: str, pos: str):
+        """The ship classes in this combat whose blueprint has a shift port."""
+        player = game.getPlayerObjectFromColor(color)
+        if color == "ai" or not FactionData.has(player, "shift_ports"):
+            return []
+        return [ship for ship in Combat.phase_ship_types(game, color, pos)
+                if "shp" in PlayerShip(player, ship, pos).ship_parts]
+
+    @staticmethod
+    def shift_port_valid(player, ship_type: str, part: str, pos: str):
+        """A shift port only takes an option the blueprint can power (its other parts' energy counts first)."""
+        with open("data/parts.json", "r") as f:
+            parts = json.load(f)
+        ship = PlayerShip(player, ship_type, pos)
+        held = PlayerShip.shift_ports(player, pos).get(ship.ship_type)
+        energy = ship.energy + (parts[held]["nrg_use"] if held else 0)
+        return parts[part]["nrg_use"] <= max(0, energy)
+
+    @staticmethod
+    def shift_port_view(game: GamestateHelper, color: str, pos: str):
+        player = game.getPlayerObjectFromColor(color)
+        with open("data/parts.json", "r") as f:
+            parts = json.load(f)
+        chosen = PlayerShip.shift_ports(player, pos)
+        view = View()
+        for ship_type in Combat.shift_port_ships(game, color, pos):
+            key = PlayerShip(player, ship_type, pos).ship_type
+            for part in Combat.shift_port_options(player):
+                on = chosen.get(key) == part
+                view.add_item(Button(label=f"{ship_type.capitalize()}: {parts[part]['name']}",
+                                     style=discord.ButtonStyle.green if on else discord.ButtonStyle.blurple,
+                                     disabled=not on and not Combat.shift_port_valid(player, ship_type, part, pos),
+                                     custom_id=f"FCID{color}_shiftPortOption_{pos}_{color}_{ship_type}_{part}"))
+        view.add_item(Button(label="Done Shifting", style=discord.ButtonStyle.red,
+                             custom_id=f"FCID{color}_shiftPortDone_{pos}_{color}"))
+        return (f"{player['player_name']}, select what each ship class's shift port becomes for this combat"
+                f" ({Combat.shift_port_summary(player, pos)}). Options need power the blueprint can spare;"
+                " a class left unselected has an empty shift port.", view)
+
+    @staticmethod
+    async def offerBombingShiftPorts(game: GamestateHelper, channel, pos: str, color: str):
+        """No battle here, so the shift ports are declared before the population roll (it waits on them)."""
+        Combat.clear_phase_module(game, pos)  # drop choices left from an earlier combat
+        tile = game.gamestate["board"][pos]
+        tile.update({"phaseModuleColors": [color], "shiftPortColors": [color],
+                     "phaseModuleReady": {}, "shiftPortBombing": True})
+        game.update()
+        content, view = Combat.shift_port_view(game, color, pos)
+        await channel.send(content, view=view)
+
+    @staticmethod
+    def shift_port_summary(player, pos):
+        with open("data/parts.json", "r") as f:
+            parts = json.load(f)
+        chosen = PlayerShip.shift_ports(player, pos)
+        return ", ".join(f"{ship.capitalize()}: {parts[part]['name']}" for ship, part in chosen.items()) or "nothing yet"
+
+    @staticmethod
+    def shift_port_pending(game: GamestateHelper, customID: str):
+        """(tile, player) while this player's shift port declaration is still open, else None."""
+        pos, color = customID.split("_")[1:3]
+        tile = game.gamestate["board"].get(pos, {})
+        if (color not in tile.get("shiftPortColors", []) or color not in tile.get("phaseModuleColors", [])
+                or tile.get("phaseModuleReady", {}).get(color)):
+            return None
+        return tile, game.getPlayerObjectFromColor(color)
+
+    @staticmethod
+    async def shiftPortOption(game: GamestateHelper, customID: str, interaction: discord.Interaction):
+        _tag, pos, color, ship_type, part = customID.split("_")
+        pending = Combat.shift_port_pending(game, customID)
+        if (not pending or ship_type not in Combat.shift_port_ships(game, color, pos)
+                or part not in Combat.shift_port_options(pending[1])):
+            await interaction.followup.send("That shift port choice is no longer current.", ephemeral=True)
+            return
+        player = pending[1]
+        ports = player.setdefault("shiftPorts", {})
+        if ports and not all(isinstance(v, dict) for v in ports.values()):
+            ports.clear()  # old flat save: that choice belonged to a finished combat
+        ports = ports.setdefault(pos, {})
+        key = PlayerShip(player, ship_type, pos).ship_type
+        if ports.get(key) == part:
+            ports.pop(key)
+            announcement = f"{player['player_name']} clears the shift port on their {ship_type.capitalize()}."
+        elif not Combat.shift_port_valid(player, ship_type, part, pos):
+            await interaction.followup.send("The blueprint cannot power that option.", ephemeral=True)
+            return
+        else:
+            ports[key] = part
+            with open("data/parts.json", "r") as f:
+                part_name = json.load(f)[part]["name"]
+            announcement = (f"{player['player_name']} shifts the port on their {ship_type.capitalize()}"
+                            f" into {part_name}.")
+        game.update()
+        content, view = Combat.shift_port_view(game, color, pos)
+        await interaction.message.edit(content=content, view=view)
+        await interaction.channel.send(announcement)
+
+    @staticmethod
+    async def shiftPortDone(game: GamestateHelper, customID: str, interaction: discord.Interaction):
+        pos, color = customID.split("_")[1:3]
+        pending = Combat.shift_port_pending(game, customID)
+        if not pending:
+            await interaction.followup.send("You have already finished shifting.", ephemeral=True)
+            return
+        tile, player = pending
+        tile["phaseModuleReady"][color] = True
+        game.update()
+        await interaction.message.edit(
+            content=(f"{player['player_name']} has finished shifting. Shift ports: "
+                     f"{Combat.shift_port_summary(player, pos)}. Unselected ports are empty."), view=None)
+        if tile.pop("shiftPortBombing", None):
+            tile.pop("phaseModuleColors", None)
+            game.update()
+            await interaction.channel.send(f"{player['player_name']}, you may now roll to destroy population.")
+            return
+        await Combat.promptWhenDeclared(game, pos, interaction.channel)
 
     @staticmethod
     def discoveryTileClaimable(game: GamestateHelper, pos: str):
@@ -3376,20 +3635,22 @@ class Combat:
         game.gamestate["board"][pos].pop("lyraRerollToken", None)
         game.gamestate["board"][pos].pop("firstShotPhase", None)
         game.gamestate["board"][pos].pop("firstShotSide", None)
-        Combat.clear_phase_module(game, pos)
+        game.gamestate["board"][pos].pop("unresolvedHits", None)
+        Combat.clear_phase_module(game, pos, keep_shift_ports=True)
 
 
     @staticmethod
     async def checkCombatEnd(game: GamestateHelper, interaction: discord.Interaction, pos: str, oldLength: int):
         if (Carapace.has_pending_missiles(game, pos)
-                or Combat.has_pending_nine_lives(game, pos)):
+                or Combat.has_pending_nine_lives(game, pos)
+                or game.gamestate["board"][pos].get("gnatsPending")):
             # let the pending defender choice resolve before a pairing can end the battle
             return True
         players = Combat.findPlayersInTile(game, pos)
         if len(Combat.findSidesInTile(game, pos)) < 2 or Combat.isDracoAgainstAncients(game, pos):
             await Combat.declareAWinner(game, interaction, pos)
             return True
-        elif oldLength != len(players):
+        elif oldLength != len(players) or not Combat.pairingStillPresent(game, pos):
             tile = game.gamestate["board"][pos]
             if not Combat.pairingStillPresent(game, pos):
                 # The pairing that just ended repairs at the end of its last round.
@@ -3411,6 +3672,94 @@ class Combat:
         return False
 
     @staticmethod
+    def spillExcessDamage(game: GamestateHelper, pos: str, ship: str, hull: int, excess: int, killer: str):
+        """Kill Em All: damage beyond what destroyed a Swarm ship lands on the most damaged other ship of its class."""
+        text = ""
+        gained = 0
+        while excess > 0 and ship in game.gamestate["board"][pos]["player_ships"]:
+            slots = ship_damage_slots(game.gamestate["board"][pos], ship)
+            living = [index for index, value in enumerate(slots) if value is not None]
+            target = f"{ship}:{max(living, key=lambda index: slots[index])}"
+            total = game.add_damage(target, pos, excess)
+            if total <= hull:
+                text += f"\nKill Em All: the excess {excess} damage hit another ship of the same class."
+                break
+            excess = total - hull - 1
+            gained += game.destroy_ship(target, pos, killer)
+            text += "\nKill Em All: the excess damage destroyed another ship of the same class."
+        if gained:
+            owner = game.getPlayerObjectFromColor(ship.split("-")[0])
+            text += f"\nCall To Arms: {owner['player_name']} gained {gained} materials."
+        return text
+
+    @staticmethod
+    def gnat_sacrifice_target(game: GamestateHelper, pos: str, owner: str, target: str):
+        """Gnats: the Swarm player who could sacrifice an Interceptor (not the ship being hit) to soften this hit."""
+        if owner == "ai" or not FactionData.has(game.getPlayerObjectFromColor(owner), "gnats"):
+            return None
+        interceptors = game.gamestate["board"][pos]["player_ships"].count(f"{owner}-int")
+        return owner if interceptors - (target.partition(":")[0] == f"{owner}-int") > 0 else None
+
+    @staticmethod
+    async def offerGnatSacrifice(game: GamestateHelper, interaction: discord.Interaction, pos: str, owner: str,
+                                 buttonID: str, button: bool):
+        """Hold a hit on a Swarm ship until its owner decides whether an Interceptor is sacrificed."""
+        tile = game.gamestate["board"][pos]
+        token = tile.get("gnatsToken", 0) + 1
+        tile["gnatsToken"] = token
+        tile.setdefault("gnatsPending", []).append({"token": token, "id": buttonID})
+        if button:
+            await interaction.message.delete()  # the hit stays counted in unresolvedHits
+        else:
+            tile["unresolvedHits"] = tile.get("unresolvedHits", 0) + 1
+        game.update()
+        view = View()
+        view.add_item(Button(label="Sacrifice an Interceptor (-1 damage)", style=discord.ButtonStyle.green,
+                             custom_id=f"FCID{owner}_gnatsSacrifice_{pos}_yes_{token}"))
+        view.add_item(Button(label="Take the hit", style=discord.ButtonStyle.red,
+                             custom_id=f"FCID{owner}_gnatsSacrifice_{pos}_no_{token}"))
+        player = game.getPlayerObjectFromColor(owner)
+        hit_ship = Combat.shipLabel(game, owner, buttonID.split("_")[3].split(":")[0]).capitalize()
+        await interaction.channel.send(f"{player['player_name']}, Gnats: sacrifice an Interceptor to reduce the"
+                                       f" damage of this hit on your {hit_ship} by 1?",
+                                       view=view)
+
+    @staticmethod
+    async def resolveGnatSacrifice(game: GamestateHelper, interaction: discord.Interaction, customID: str):
+        pos, mode, token = customID.split("_")[1:4]
+        tile = game.gamestate["board"].get(pos, {})
+        entry = next((item for item in tile.get("gnatsPending", []) if str(item["token"]) == token), None)
+        if entry is None or mode not in ("yes", "no"):
+            await interaction.followup.send("This Gnats choice was already resolved.", ephemeral=True)
+            return
+        tile["gnatsPending"].remove(entry)
+        parts = entry["id"].split("_")
+        target = parts[3]
+        owner = target.split("-")[0]
+        if mode == "yes":
+            ship = f"{owner}-int"
+            slots = ship_damage_slots(tile, ship)
+            hit = None
+            if target.partition(":")[0] == ship:  # the Interceptor taking the hit cannot be the one sacrificed
+                hit = (int(target.partition(":")[2]) if ":" in target
+                       else slots.index(max(value for value in slots if value is not None)))
+            others = [index for index, value in enumerate(slots) if value is not None and index != hit]
+            if not others:
+                await interaction.channel.send("No other Interceptor remains to sacrifice; the hit stands.")
+            else:
+                gained = game.destroy_ship(f"{ship}:{max(others, key=lambda index: slots[index])}", pos, owner)
+                if gained:
+                    await interaction.channel.send(f"Call To Arms: {game.getPlayerObjectFromColor(owner)['player_name']}"
+                                                   f" gained {gained} materials.")
+                dealt = parts[5].rstrip("!")
+                parts[5] = str(max(0, int(dealt) - 1)) + ("!" if parts[5].endswith("!") else "")
+                await interaction.channel.send(f"{game.getPlayerObjectFromColor(owner)['player_name']}: an Interceptor"
+                                               " was sacrificed, the hit does 1 less damage.")
+        tile["gnatsDecided"] = True
+        game.update()
+        await Combat.assignHitTo(game, "_".join(parts), interaction, True)
+
+    @staticmethod
     def hitTargetPresent(game, pos, target):
         ship = target.partition(":")[0]
         ships = game.gamestate["board"][pos]["player_ships"]
@@ -3429,6 +3778,7 @@ class Combat:
         dieDam = dieDam.rstrip("!")
         deferEnd = deferEnd or buttonID.endswith("_defer")
         tile = game.gamestate["board"][pos]
+        gnats_decided = tile.pop("gnatsDecided", False)
         if not Combat.hitTargetPresent(game, pos, target):
             if not button:
                 return
@@ -3454,11 +3804,21 @@ class Combat:
                 game.setUnresolvedHits(max(0, tile.get("unresolvedHits", 0) - 1), pos)
                 await interaction.message.delete()
                 await interaction.channel.send("This hit has no remaining eligible targets; no additional ship was destroyed.")
-                if not tile.get("unresolvedHits", 0) and len(Combat.findSidesInTile(game, pos)) >= 2:
-                    await Combat.promptNextSpeed(game, pos, interaction.channel, True)
+                if not tile.get("unresolvedHits", 0):
+                    if gnats_decided and await Combat.checkCombatEnd(
+                            game, interaction, pos, len(Combat.findPlayersInTile(game, pos))):
+                        return
+                    if len(Combat.findSidesInTile(game, pos)) >= 2:
+                        await Combat.promptNextSpeed(game, pos, interaction.channel, True)
             return
         shipType = ship.split("-")[1]
         shipOwner = ship.split("-")[0]
+        if (not gnats_decided and int(dieDam) > 0
+                and Combat.gnat_sacrifice_target(game, pos, shipOwner, target)):
+            if deferEnd and not buttonID.endswith("_defer"):
+                buttonID += "_defer"
+            await Combat.offerGnatSacrifice(game, interaction, pos, shipOwner, buttonID, button)
+            return
         suffix, _emoji = Combat.getCombatantTag(game, pos, shipOwner)
         if shipOwner == "ai":
             advanced = game.gamestate["advanced_ai"]
@@ -3469,7 +3829,7 @@ class Combat:
             shipModel = AI_Ship(shipType, advanced, worldsafar)
         else:
             player = game.get_player_from_color(shipOwner)
-            shipModel = PlayerShip(game.gamestate["players"][player], shipType)
+            shipModel = PlayerShip(game.gamestate["players"][player], shipType, pos)
         ship_class = shipModel.ship_type if shipOwner != "ai" else shipType.replace("adv", "")
         damage_value = int(dieDam) if carapace_bypass else Carapace.incoming_damage(
             game, pos, shipOwner, ship_class, colorOrAI, int(dieDam))
@@ -3477,17 +3837,19 @@ class Combat:
             damage = game.add_damage(target, pos, damage_value)
             if colorOrAI != "ai":
                 msg = (f"{interaction.user.mention} dealt {damage_value} damage to a"
-                       f" {Combat.translateShipAbrToName(shipType)}{suffix} with a die that rolled a {str(dieNum)}. ")
+                       f" {Combat.shipLabel(game, shipOwner, shipType)}{suffix} with a die that rolled a {str(dieNum)}. ")
             else:
-                msg = (f"The AI dealt {damage_value} damage to a {Combat.translateShipAbrToName(shipType)}{suffix}"
+                msg = (f"The AI dealt {damage_value} damage to a {Combat.shipLabel(game, shipOwner, shipType)}{suffix}"
                        f" with a die that rolled a {str(dieNum)}. ")
-            msg += f"The damaged ship has {shipModel.hull - damage + 1}/{shipModel.hull + 1} hp left. "
+            if shipModel.hull >= damage:
+                msg += f"The damaged ship has {shipModel.hull - damage + 1}/{shipModel.hull + 1} hp left. "
             oldLength = len(Combat.findPlayersInTile(game, pos))
             if button:
                 # Count this hit before checkCombatEnd looks for hits still pending.
                 hitsToAssign = max(game.gamestate["board"][pos].get("unresolvedHits", 0) - 1, 0)
                 game.setUnresolvedHits(hitsToAssign, pos)
             if shipModel.hull < damage:
+                killer = colorOrAI
                 if colorOrAI not in ship:
                     if ship.startswith("ai-anc"):
                         game.gamestate["board"][pos]["ancientDestroyedInPairing"] = True
@@ -3500,25 +3862,29 @@ class Combat:
                         dummyKiller = attackerSide[0]
                     if defenderSide and colorOrAI not in defenderSide:
                         dummyKiller = defenderSide[0]
+                    killer = dummyKiller
                     gained = game.destroy_ship(target, pos, dummyKiller)
+                if shipOwner != "ai" and FactionData.has(game.getPlayerObjectFromColor(shipOwner), "kill_em_all"):
+                    msg += Combat.spillExcessDamage(game, pos, ship, shipModel.hull,
+                                                    damage - shipModel.hull - 1, killer)
                 if gained:
                     owner = game.getPlayerObjectFromColor(shipOwner)
                     msg += f" Call To Arms: {owner['player_name']} gained {gained} materials. "
                 if colorOrAI != "ai":
-                    msg += (f"{interaction.user.name} destroyed the"
-                            f" {Combat.translateShipAbrToName(shipType)}{suffix}"
+                    msg += (f"\n{interaction.user.mention} destroyed the"
+                            f" {Combat.shipLabel(game, shipOwner, shipType)}{suffix}"
                             " due to the damage exceeding the ships hull.")
                 else:
-                    msg += (f"The AI destroyed the {Combat.translateShipAbrToName(shipType)}{suffix}"
+                    msg += (f"The AI destroyed the {Combat.shipLabel(game, shipOwner, shipType)}{suffix}"
                             " due to the damage exceeding the ships hull.")
         if reports is None:
-            await Combat.sendCombatReports(interaction.channel, [msg])
+            await Combat.sendCombatReports(interaction.channel, [msg], game)
         else:
             reports.append(msg)
         if shipModel.hull < damage and not deferEnd:
             if reports is not None and (oldLength != len(Combat.findPlayersInTile(game, pos))
                                         or len(Combat.findSidesInTile(game, pos)) < 2):
-                await Combat.sendCombatReports(interaction.channel, reports)
+                await Combat.sendCombatReports(interaction.channel, reports, game)
             await Combat.checkCombatEnd(game, interaction, pos, oldLength)
         if button:
             await interaction.message.delete()
@@ -3526,7 +3892,8 @@ class Combat:
                 playersAfter = len(Combat.findPlayersInTile(game, pos))
                 if await Combat.offerPendingWolfPack(game, pos, interaction):
                     return
-                if deferEnd and oldLength != playersAfter:
+                if deferEnd and (oldLength != playersAfter or not Combat.pairingStillPresent(game, pos)
+                                 or len(Combat.findSidesInTile(game, pos)) < 2):
                     await Combat.checkCombatEnd(game, interaction, pos, oldLength)
                 elif oldLength == playersAfter:
                     await Combat.promptNextSpeed(game, pos, interaction.channel, True)
@@ -3703,6 +4070,14 @@ class Combat:
         emoji = Emoji._app.get(name) or next(
             (str(item) for item in interaction.guild.emojis if item.name == name), None)
         return emoji or str(dieValue)
+
+    @staticmethod
+    def shipLabel(game, owner: str, ship: str):
+        """The ship's name for players to read: the Hive's Starbase is the Queen."""
+        name = Combat.translateShipAbrToName(ship)
+        if name == "starbase" and owner != "ai" and Hive.has_queen(game.getPlayerObjectFromColor(owner)):
+            return "Queen"
+        return name
 
     @staticmethod
     def translateShipAbrToName(ship: str):

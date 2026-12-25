@@ -11,6 +11,8 @@ from Buttons.Reputation import ReputationButtons
 from Buttons.Research import ResearchButtons
 from Buttons.Turn import TurnButtons
 from Buttons.Upgrade import UpgradeButtons
+from helpers import FactionData
+from helpers.GameLock import game_lock
 from helpers.PlayerHelper import PlayerHelper
 from helpers.GamestateHelper import GamestateHelper
 from helpers.DrawHelper import DrawHelper
@@ -127,6 +129,41 @@ class PlayerCommands(commands.GroupCog, name="player"):
         gamestate.update_player(p1)
         await interaction.response.send_message(top_response)
         await interaction.channel.send(response)
+
+    @app_commands.command(name="adjust_faction_counter", description="Adjust a faction-specific counter")
+    @app_commands.describe(amount="Amount to add or subtract",
+                           player="Player to adjust (defaults to you)",
+                           counter="Counter name (optional if the faction has one counter)")
+    async def adjust_faction_counter(self, interaction: discord.Interaction, amount: int,
+                                     player: Optional[discord.Member] = None, counter: Optional[str] = None):
+        player = player or interaction.user
+        await interaction.response.defer()
+        async with game_lock(interaction.channel.name.split("-")[0]):
+            try:
+                game = GamestateHelper(interaction.channel)
+            except FileNotFoundError:
+                await interaction.followup.send("Use this command in a game channel.")
+                return
+            stats = game.get_player(player.id)
+            if stats is None:
+                await interaction.followup.send("That player is not seated in this game.")
+                return
+            faction = FactionData.BY_NAME.get(stats["name"], {})
+            counters = faction.get("faction_counters", {})
+            if not counters:
+                await interaction.followup.send(f"{stats['name']} has no adjustable faction counters.")
+                return
+            if counter is None and len(counters) == 1:
+                counter = next(iter(counters))
+            if counter not in counters:
+                names = ", ".join(f"`{name}`" for name in counters)
+                await interaction.followup.send(f"Choose a counter for {stats['name']}. Available counters are {names}.")
+                return
+            player_helper = PlayerHelper(player.id, stats)
+            before, after = player_helper.adjust_counter(counters[counter], amount)
+            game.update_player(player_helper)
+        label = counter.replace("_", " ")
+        await interaction.followup.send(f"{player_helper.name} adjusted {label} from {before} to {after}.")
 
     @app_commands.command(name="remove_tech")
     async def remove_tech(self, interaction: discord.Interaction, tech: str):

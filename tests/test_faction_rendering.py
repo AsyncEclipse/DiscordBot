@@ -1,9 +1,15 @@
 """One real-art rendering case per faction; rule tests run without drawing."""
-from PIL import Image, ImageChops, ImageDraw
 import pytest
+from PIL import Image, ImageChops, ImageDraw
 
 from helpers import FactionData
-from helpers.DrawHelper import DrawHelper
+from helpers.DrawHelper import (
+    BLUEPRINT_COORDS,
+    BLUEPRINT_OFFSETS,
+    MUON_SIZE,
+    PART_KEY,
+    DrawHelper,
+)
 
 
 def assert_alliance_layout(drawing, player, without_alliances):
@@ -23,15 +29,19 @@ def assert_alliance_layout(drawing, player, without_alliances):
 
 
 def assert_muon_layout(drawing, player, without_muons):
-    player["dread_parts"].extend(["mus", "mus"])
+    player["dread_parts"].append("mus")
     rendered = drawing.player_area(player)
     source = drawing.use_resized_image(
-        "images/resources/components/upgrades/muon_source.png", (137, 145)).resize((64, 64))
-    for y in (180, 248):
-        bounds = (4760, y, 4824, y + 64)
-        expected = without_muons.crop(bounds)
-        expected.paste(source, (0, 0), mask=source)
-        assert rendered.crop(bounds).tobytes() == expected.tobytes()
+        "images/resources/components/upgrades/muon_source.png", (137, 145)).resize((MUON_SIZE, MUON_SIZE))
+    layout = FactionData.BY_NAME[player["name"]].get("blueprint_slots", {}).get("dread")
+    cells = ([DrawHelper.blueprint_cell((3350, 70), col, row) for col, row in layout]
+             if layout else None)
+    anchor = DrawHelper.external_part_anchor(
+        player, "dreadnought", BLUEPRINT_COORDS["dreadnought"], cells)
+    bounds = (anchor[0], anchor[1], anchor[0] + MUON_SIZE, anchor[1] + MUON_SIZE)
+    expected = without_muons.crop(bounds)
+    expected.alpha_composite(source, (0, 0))
+    assert rendered.crop(bounds).tobytes() == expected.tobytes()
 
 
 def assert_map_layout(drawing):
@@ -85,6 +95,52 @@ def assert_turtugan_layout(game, drawing, player, labels):
     assert row[blue[-1] + 1] == (0, 0, 0)
 
 
+def test_muon_source_anchor_never_overlaps_a_blueprint():
+    """Every faction's external part sits beside its own slots, below the header and inside its column."""
+    origins = {"interceptor": 2250, "cruiser": 2800, "dreadnought": 3350,
+               "starbase": 4061, "orbital": 4061}
+    next_origin = {"interceptor": 2800, "cruiser": 3350, "dreadnought": 4061,
+                   "starbase": None, "orbital": None}
+    pops = {"interceptor": 2, "cruiser": 3, "dreadnought": 4, "starbase": 2}
+    slots = {"interceptor": 0, "cruiser": 1, "dreadnought": 2, "starbase": 3, "orbital": 4}
+
+    def overlaps(rect, box):
+        return box[0] < rect[2] and rect[0] < box[2] and box[1] < rect[3] and rect[1] < box[3]
+
+    for faction in FactionData.FACTIONS.values():
+        player = {"name": faction["name"]}
+        for ship, origin in origins.items():
+            parts = faction.get(PART_KEY[ship]) or []
+            if not parts:
+                continue
+            coords = list(BLUEPRINT_COORDS[ship])
+            if faction["name"] == "Planta":
+                coords.pop(pops[ship])
+            layout = faction.get("blueprint_slots", {}).get(
+                "dread" if ship == "dreadnought" else ship)
+            cells = ([DrawHelper.blueprint_cell((origin, 70), col, row) for col, row in layout]
+                     if layout else None)
+            x, y = DrawHelper.external_part_anchor(player, ship, coords, cells)
+            if cells:
+                occupied = [(cx - 7, cy - 7, cx + 143, cy + 143) for cx, cy in cells]
+            else:
+                x_off, y_off = BLUEPRINT_OFFSETS[ship]
+                occupied = []
+                for px, py in coords[:len(parts)]:
+                    sx = 2220 + int((px + x_off) * 137 / 58)
+                    sy = int((py + y_off) * 137 / 58) + 50
+                    occupied.append((sx, sy, sx + 137, sy + 145))
+            stock_x = 2670 + 550 * slots[ship] + (161 if ship in ("dreadnought", "starbase") else 0)
+            occupied.append((stock_x - 4, 150, stock_x + 124, 470))
+            icon = (x, y, x + MUON_SIZE, y + MUON_SIZE)
+            assert not any(overlaps(rect, icon) for rect in occupied), f"{faction['name']} {ship} overlaps a slot"
+            assert not overlaps((origin, 70, origin + 424, 153), icon), f"{faction['name']} {ship} overlaps the header"
+            assert y + 64 <= 500, f"{faction['name']} {ship} reaches the income track"
+            assert x + 64 <= 5000, f"{faction['name']} {ship} leaves the canvas"
+            if next_origin[ship] is not None:
+                assert x + 64 <= next_origin[ship], f"{faction['name']} {ship} enters the next blueprint"
+
+
 @pytest.mark.render
 @pytest.mark.parametrize("faction", FactionData.FACTIONS)
 def test_faction_rendering(start_game, monkeypatch, faction):
@@ -126,6 +182,9 @@ def test_faction_rendering(start_game, monkeypatch, faction):
     if faction == "wra":
         player["wraithSouls"] = 2
         player["wraithPowerSpent"] = 9
+    if faction == "spi":
+        # a wild tile filed in the military tray must still draw after the earlier nano tile
+        player.update(military_tech=["abs"], nano_tech=["nar"], tech_line=["nar", "abs"])
 
     drawing = DrawHelper(game.gamestate)
     image = drawing.player_area(player)
@@ -162,20 +221,20 @@ def test_faction_rendering(start_game, monkeypatch, faction):
         assert_nebula_rotation(game, drawing, monkeypatch)
     if faction == "tur":
         assert_turtugan_layout(game, drawing, player, player_labels)
-    if faction in ("kur", "tur"):
-        texts = {text for text, _bounds in player_labels}
-        assert "+1 CMP" in texts
-        assert "+1 HULL" in texts
+    # base stats are badges in the class images, never text under the blueprints
+    assert not any(text.endswith((" CMP", " HULL", " PWR")) for text, _bounds in player_labels)
     if faction == "vor":
         texts = [text for text, bounds in player_labels]
         assert texts.count("-9") == 3
         assert "1* UPG" in texts
+    if faction == "spi":
+        assert [path for path in loaded if "/technology/" in path] == [
+            "images/resources/components/technology/nano/tech_nano_robots.png",
+            "images/resources/components/technology/rare/tech_absorption_shield.png"]
     if faction == "heg":
         game.gamestate["board"]["000"]["owner"] = player["color"]
         drawing.player_area(player)
         assert "Pride: +2 VP" in {text for text, bounds in labels}
-    if faction == "kur":
-        assert "3 PWR" in {text for text, _bounds in player_labels}
     if faction == "wul":
         assert not any(path.endswith("/blueprint_interceptor.png") for path in loaded)
         with monkeypatch.context() as patch:

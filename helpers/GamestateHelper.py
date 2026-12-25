@@ -6,7 +6,7 @@ import time
 import discord
 import config
 import shutil
-from helpers import FactionData
+from helpers import FactionData, Hive
 from helpers.DrawHelper import DrawHelper
 from helpers.EmojiHelper import Emoji
 from helpers.PlayerHelper import PlayerHelper
@@ -241,6 +241,14 @@ class GamestateHelper:
             gamestate = json.load(f)
         for player in gamestate.get("players", {}).values():
             PlayerHelper.sync_blueprint_slots(player)
+            if (Hive.has_queen(player) and any(
+                    entry.split("_")[1] == f"{player['color']}-sb" for entry in player.get("blackHoleReturn", []))):
+                player["ship_stock"][3] = 0
+            if not FactionData.of(player).get("minor_species_build_discounts", True):
+                # Remove Minor Species discounts applied by older bot versions.
+                for key, value in FactionData.BY_NAME[player["name"]].items():
+                    if key.startswith("cost_"):
+                        player[key] = value
         return gamestate
 
     def saveEndRound(self):
@@ -494,11 +502,15 @@ class GamestateHelper:
                     ship.split("-")[1].replace("adv", ""), 0)
                 player["materials"] += gained
 
+        kind = ship.split("-")[1]
+        if kind == "sb" and FactionData.has(self.getPlayerObjectFromColor(owner), "queen"):
+            kind = "queen"  # worth 3 Battle Rep tiles
+            Hive.queen_destroyed(self, owner, destroyer)
         if destroyer != "ai" and destroyer not in ship:
             key = "ships_destroyed_by_" + destroyer
             if key not in self.gamestate["board"][position]:
                 self.gamestate["board"][position][key] = []
-            self.gamestate["board"][position][key].append(ship.split("-")[1])
+            self.gamestate["board"][position][key].append(kind)
         self.update()
         return gained
 
@@ -513,7 +525,8 @@ class GamestateHelper:
             self.gamestate["board"][position].pop("carapaceRollOldLength", None)
             self.gamestate["board"][position].pop("lyraRerollPending", None)
             self.gamestate["board"][position].pop("lyraRerollToken", None)
-            for key in ("nineLivesPending", "nineLivesOldLength", "nineLivesRiftBackfire", "nineLivesToken"):
+            for key in ("nineLivesPending", "nineLivesOldLength", "nineLivesRiftBackfire", "nineLivesToken",
+                        "gnatsPending", "gnatsDecided", "gnatsToken"):
                 self.gamestate["board"][position].pop(key, None)
             self.gamestate["board"][position].pop("combatEntryOrder", None)
             self.gamestate["board"][position].pop("firstShotPhase", None)
@@ -548,7 +561,7 @@ class GamestateHelper:
                     count += 1
                 if ship == "cru" or "grd" in ship:
                     count += 2
-                if ship == "drd" or "gcds" in ship:
+                if ship in ("drd", "queen") or "gcds" in ship:
                     count += 3
             del self.gamestate["board"][position][key]
         self.update()
@@ -707,6 +720,10 @@ class GamestateHelper:
         else:
             msg += "\nYou cannot place more money cubes because they have all been placed."
         msg += f"\nYou have {player['colony_ships']}/{player['base_colony_ships']} colony ships ready at this time."
+        if "harvest_colony_ships" in player:
+            msg += (f"\nHarvest-only colony ships: {player['harvest_colony_ships']}"
+                    f"/{player['base_harvest_colony_ships']}. Harvest score: {player.get('harvestScore', 0)}/"
+                    f"{Hive.MAX_HARVEST_SCORE}.")
         if FactionData.has(player, "deep_space_explorers"):
             reserve = player.get("deep_space_sectors", [])
             msg += f"\nDeep Space reserve: {len(reserve)} hidden S3 sectors"
@@ -747,8 +764,9 @@ class GamestateHelper:
     def removeCertainRetreatingUnits(self, unitsToRetreat, pos):
         if "unitsToRetreat" not in self.gamestate["board"][pos]:
             self.gamestate["board"][pos]["unitsToRetreat"] = []
-        if unitsToRetreat in self.gamestate["board"][pos]["unitsToRetreat"]:
-            self.gamestate["board"][pos]["unitsToRetreat"].remove(unitsToRetreat)
+        entries = self.gamestate["board"][pos]["unitsToRetreat"]
+        if list(unitsToRetreat) in entries:  # saved entries are lists, callers pass tuples
+            entries.remove(list(unitsToRetreat))
         self.update()
 
     def getRetreatingUnits(self, pos):
@@ -867,9 +885,13 @@ class GamestateHelper:
 
     def refresh_colony_ships(self, playerID, count):
         # "base_colony_ships"
-        minNum = min(self.gamestate["players"][playerID]["colony_ships"] + count,
-                     self.gamestate["players"][playerID]["base_colony_ships"])
-        self.gamestate["players"][playerID]["colony_ships"] = minNum
+        player = self.gamestate["players"][playerID]
+        minNum = min(player["colony_ships"] + count, player["base_colony_ships"])
+        count -= minNum - player["colony_ships"]
+        player["colony_ships"] = minNum
+        if count > 0 and "harvest_colony_ships" in player:
+            player["harvest_colony_ships"] = min(player["harvest_colony_ships"] + count,
+                                                 player["base_harvest_colony_ships"])
         self.update()
         return minNum
 
@@ -910,16 +932,28 @@ class GamestateHelper:
                     if num > 0:
                         self.gamestate["board"][position][i][val] = num - 1
                         found = True
+                        harvested = self.gamestate["board"][position].get("harvestTypes", {}).pop(
+                            f"{i[:-4]}{val + 1}", None)
+                        if harvested:
+                            i = f"{harvested}_pop"
                         break
             else:
                 found = True
             if found:
+                if (i == "orbital_pop"
+                        and FactionData.orbital_cube_types(self.gamestate["players"][playerID]) == ["money"]):
+                    i = "money_pop"
                 if not graveYard:
                     if "neutral" not in i and "orbital" not in i and "disc" not in i:
-                        if  self.gamestate["players"][playerID][i.replace("adv", "") + "_cubes"] < 13:
-                            self.gamestate["players"][playerID][i.replace("adv", "") + "_cubes"] += 1
+                        track = i.replace("adv", "") + "_cubes"
+                        if self.gamestate["players"][playerID][track] < 13:
+                            self.gamestate["players"][playerID][track] += 1
+                        else:
+                            neutralPop += 1  # its track is full, so the owner picks another track
                     else:
-                        if "neutral" not in i and "disc" not in i:
+                        player = self.gamestate["players"][playerID]
+                        if ("neutral" not in i and "disc" not in i
+                                and min(player["money_pop_cubes"], player["science_pop_cubes"]) < 13):
                             orbitalPop += 1
                         else:
                             neutralPop += 1
@@ -999,7 +1033,7 @@ class GamestateHelper:
                 view = View()
                 planetTypes = ["money", "science"]
                 for planetT in planetTypes:
-                    if p1.stats[f"{planetT}_pop_cubes"] < 12:
+                    if p1.stats[f"{planetT}_pop_cubes"] < 13:
                         view.add_item(Button(label=planetT.capitalize(), style=discord.ButtonStyle.blurple,
                                              custom_id=f"FCID{p1.stats['color']}_addCubeToTrack_"+planetT))
                 await interaction.channel.send(f"{p1.stats['player_name']} An orbital cube was found in your graveyard,"
@@ -1059,8 +1093,7 @@ class GamestateHelper:
                         msg += str(num) + " "
                     if self.gamestate["board"][position]["owner"] != 0:
                         playerObj = self.getPlayerObjectFromColor(self.gamestate["board"][position]["owner"])
-                        maxTech = max(len(playerObj["grid_tech"]), len(playerObj["military_tech"]))
-                        maxTech = max(maxTech, len(playerObj["nano_tech"]))
+                        maxTech = max(FactionData.tech_count(playerObj, tray) for tray in ("grid", "military", "nano"))
                         total += maxTech
                     msg += (f"\nThe sum of that and the owners highest tech track ({str(total)})"
                             f" was compared against the round ({rnd}) and found to be ")
@@ -1073,6 +1106,8 @@ class GamestateHelper:
                         units = self.gamestate["board"][position]["player_ships"][:]
                         for unit in units:
                             self.destroy_ship(unit, position, "supernova")
+                        from Buttons.Hive import HiveButtons
+                        await HiveButtons.offerLocks(self, interaction.channel)
                         del self.gamestate["board"][position]
                         self.add_tile(position, 0, "supernovaExploded")
                     else:
@@ -1107,17 +1142,21 @@ class GamestateHelper:
 
         self.gamestate["players"][str(player_id)].update({"color": color})
         self.gamestate["players"][str(player_id)].update(faction_data[faction])
+        player = self.gamestate["players"][str(player_id)]
+        community_parts = self.gamestate.get("community_parts", False)
+        starting_techs = []
+        for track in ("military_tech", "grid_tech", "nano_tech"):
+            player[track] = [FactionData.starting_tech(tech, community_parts) for tech in player.get(track, [])]
+            starting_techs += player[track]
         # Starting techs are copied in, not researched, so apply their activation bonus here.
         with open("data/techs.json", "r") as f:
             tech_data = json.load(f)
-        for tech in (faction_data[faction].get("military_tech", [])
-                     + faction_data[faction].get("grid_tech", [])
-                     + faction_data[faction].get("nano_tech", [])):
+        for tech in starting_techs:
             details = tech_data.get(tech, {})
             if details.get("activ1"):
-                self.gamestate["players"][str(player_id)][f"{details['activ1']}_apt"] += 1
+                player[f"{details['activ1']}_apt"] += 1
                 if details["activ1"] == "upgrade":
-                    self.gamestate["players"][str(player_id)][f"{details['activ1']}_apt"] += 1
+                    player[f"{details['activ1']}_apt"] += 1
         self.gamestate["players"][str(player_id)].update({"passed": False})
         self.gamestate["players"][str(player_id)].update({"perma_passed": False})
         name = self.gamestate["players"][str(player_id)]["player_name"]
@@ -1189,9 +1228,9 @@ class GamestateHelper:
         if not rift_cannon:
             excluded_techs.add("rican")
         if community_parts:
-            excluded_techs.update({"imh", "phs"})
+            excluded_techs.update(FactionData.COMMUNITY_TECH_SWAP)
         else:
-            excluded_techs.update({"imhmod", "phsmod"})
+            excluded_techs.update(FactionData.COMMUNITY_TECH_SWAP.values())
 
         for tech_id, tech_info in tech_data.items():
             if tech_id in excluded_techs:
@@ -1245,7 +1284,11 @@ class GamestateHelper:
 
     def playerResearchTech(self, playerid, tech, techType):
         self.gamestate["available_techs"].remove(tech)
-        self.gamestate["players"][playerid][f"{techType}_tech"].append(tech)
+        player = self.gamestate["players"][playerid]
+        if FactionData.has(player, "mind"):
+            # a shared line shows the tiles in the order they were bought, not in tray order
+            player["tech_line"] = FactionData.tech_line(player) + [tech]
+        player[f"{techType}_tech"].append(tech)
         with open("data/techs.json", "r") as f:
             tech_data = json.load(f)
         tech_details = tech_data.get(tech)
@@ -1258,7 +1301,10 @@ class GamestateHelper:
 
     def playerReturnTech(self, playerid, tech, techType):
         self.gamestate["available_techs"].append(tech)
-        self.gamestate["players"][playerid][f"{techType}_tech"].remove(tech)
+        player = self.gamestate["players"][playerid]
+        player[f"{techType}_tech"].remove(tech)
+        if FactionData.has(player, "mind"):
+            player["tech_line"] = [owned for owned in FactionData.tech_line(player) if owned != tech]
         with open("data/techs.json", "r") as f:
             tech_data = json.load(f)
         tech_details = tech_data.get(tech)
@@ -1450,7 +1496,8 @@ class GamestateHelper:
         pID = self.get_player_from_color(player['color'])
         loc = self._relation_slot(pID)
         self.gamestate["players"][pID]["reputation_track"][loc] += f"-minor-{minor_species_name}"
-        if "Discount" in minor_species_name and "Tech" not in minor_species_name:
+        if ("Discount" in minor_species_name and "Tech" not in minor_species_name
+                and FactionData.of(player).get("minor_species_build_discounts", True)):
             discountedUnit = minor_species_name.replace(" Discount", "").replace("Dreadnought", "dread").lower()
             discount = 1
             if "dread" in discountedUnit or "monolith" in discountedUnit:
@@ -1507,7 +1554,8 @@ class GamestateHelper:
             if isinstance(tile, str) and "minor" in tile:
                 minorName = tile.split("-")[2]
                 self.gamestate["minor_species"].append(minorName)
-                if "Discount" in minorName and "Tech" not in minorName:
+                if ("Discount" in minorName and "Tech" not in minorName
+                        and FactionData.of(player1).get("minor_species_build_discounts", True)):
                     discountedUnit = minorName.replace(" Discount", "").replace("Dreadnought", "dread").lower()
                     discount = 1
                     if "dread" in discountedUnit or "monolith" in discountedUnit:

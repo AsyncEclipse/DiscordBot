@@ -172,8 +172,7 @@ def test_raid_nested_build_allows_only_one_unit(start_game, press):
     first = press(channel, 1, next(cid for cid in buttons(channel)
                                    if cid.startswith("FCIDblue_buildShip_") and "Interceptor" in cid))
     menu = edited_menu(first)
-    second = press_edited(press, channel, first, "FCIDblue_buildShip_")
-    assert "cannot build any more units" in second.message.edited["content"]
+    assert not any(cid.startswith("FCIDblue_buildShip_") for cid in menu)
     assert "FCIDblue_finishBuild_blue-int_4_201_herRaid_1" in menu
 
 
@@ -408,3 +407,11 @@ def test_a_normal_move_clears_the_pulsar_flag(start_game, press):
     press(channel, 1, "FCIDblue_startMove")
 
     assert "FCIDblue_herRaidBuild_1" in buttons(channel)
+
+
+def test_choose_different_ship_keeps_the_restart_turn_button(start_game, press):
+    game, channel = setup_game(start_game)
+    press(channel, 1, "FCIDblue_startUpgrade")
+    inter = press(channel, 1, next(cid for cid in buttons(channel) if cid.startswith("FCIDblue_upgradeShip_")))
+    press_edited(press, channel, inter, "FCIDblue_chooseDifferentShip_")
+    assert "FCIDblue_restartTurn" in buttons(channel)

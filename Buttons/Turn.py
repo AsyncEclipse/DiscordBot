@@ -4,10 +4,11 @@ from Buttons.Alliance import AllianceButtons
 from Buttons.DiplomaticRelations import DiplomaticRelationsButtons
 from Buttons.Explore import ExploreButtons
 from Buttons.Harvester import HarvesterButtons
+from Buttons.Hive import HiveButtons
 from Buttons.Population import PopulationButtons
 from Buttons.Pulsar import PulsarButtons
 from helpers.EmojiHelper import Emoji
-from helpers import FactionData
+from helpers import FactionData, Hive
 from helpers.GamestateHelper import GamestateHelper
 from helpers.PlayerHelper import PlayerHelper
 from helpers.Turtugan import Harvester
@@ -77,6 +78,8 @@ class TurnButtons:
 
     @staticmethod
     async def endTurn(player, game: GamestateHelper, interaction: discord.Interaction):
+        if await HiveButtons.blockPendingLocks(game, interaction, player):
+            return
         if player["color"] not in game.gamestate.get("activePlayerColor", []):
             try:
                 await interaction.message.delete()
@@ -104,17 +107,10 @@ class TurnButtons:
             if any([len(Combat.findTilesInConflict(game)) > 0,
                     len(Combat.findUnownedTilesToTakeOver(game)) > 0,
                     len(Combat.findTilesInContention(game)) > 0]):
-                await Combat.startCombatThreads(game, interaction)
+                if not await Combat.startCombatThreads(game, interaction):
+                    return
                 msg += " after all battles are resolved"
-            view.add_item(Button(label="Put Down Population", style=discord.ButtonStyle.gray,
-                                 custom_id="startPopDrop"))
-            if game.gamestate["player_count"] > 3:
-                view.add_item(Button(label="Initiate Diplomatic Relations", style=discord.ButtonStyle.gray,
-                                    custom_id=f"startDiplomaticRelations"))
-            if "minor_species" in game.gamestate and len(game.gamestate["minor_species"]) > 0:
-                view.add_item(Button(label="Minor Species Relations", style=discord.ButtonStyle.green,
-                                    custom_id=f"startMinorRelations"))
-            view.add_item(Button(label="Run Upkeep", style=discord.ButtonStyle.blurple, custom_id="runUpkeep"))
+            view = TurnButtons.endOfRoundButtons(game)
             asyncio.create_task(interaction.channel.send(msg + ".", view=view))
         userN = interaction.user.display_name
         if "username" in player:
@@ -135,8 +131,27 @@ class TurnButtons:
         # print(f"Total elapsed time for non-update part of endTurn: {elapsed_time:.2f} seconds")
 
     @staticmethod
+    def endOfRoundButtons(game: GamestateHelper):
+        """The buttons posted once everyone has passed; both ways of ending a round build them here."""
+        view = View()
+        view.add_item(Button(label="Put Down Population", style=discord.ButtonStyle.gray,
+                             custom_id="startPopDrop"))
+        if game.gamestate["player_count"] > 3:
+            view.add_item(Button(label="Initiate Diplomatic Relations", style=discord.ButtonStyle.gray,
+                                custom_id=f"startDiplomaticRelations"))
+        if "minor_species" in game.gamestate and len(game.gamestate["minor_species"]) > 0:
+            view.add_item(Button(label="Minor Species Relations", style=discord.ButtonStyle.green,
+                                custom_id=f"startMinorRelations"))
+        if any(Hive.has_queen(other) for other in game.gamestate["players"].values()):
+            view.add_item(Button(label="Hive: Harvest", style=discord.ButtonStyle.gray, custom_id="hiveHarvest"))
+        view.add_item(Button(label="Run Upkeep", style=discord.ButtonStyle.blurple, custom_id="runUpkeep"))
+        return view
+
+    @staticmethod
     async def passForRound(player, game: GamestateHelper, interaction: discord.Interaction,
                            player_helper: PlayerHelper):
+        if await HiveButtons.blockPendingLocks(game, interaction, player):
+            return
         from helpers.CombatHelper import Combat
         player_helper.stats["allianceLeaveClosed"] = True
         game.update_player(player_helper)
@@ -186,20 +201,13 @@ class TurnButtons:
             if any([len(Combat.findTilesInConflict(game)) > 0,
                     len(Combat.findUnownedTilesToTakeOver(game)) > 0,
                     len(Combat.findTilesInContention(game)) > 0]):
-                await Combat.startCombatThreads(game, interaction)
+                if not await Combat.startCombatThreads(game, interaction):
+                    return
                 msg += " after all battles are resolved"
-            view.add_item(Button(label="Put Down Population", style=discord.ButtonStyle.gray,
-                                 custom_id="startPopDrop"))
-            view.add_item(Button(label="Run Upkeep", style=discord.ButtonStyle.blurple, custom_id="runUpkeep"))
-            if game.gamestate["player_count"] > 3:
-                view.add_item(Button(label="Initiate Diplomatic Relations", style=discord.ButtonStyle.gray,
-                                    custom_id=f"startDiplomaticRelations"))
-            if "minor_species" in game.gamestate and len(game.gamestate["minor_species"]) > 0:
-                view.add_item(Button(label="Minor Species Relations", style=discord.ButtonStyle.green,
-                                    custom_id=f"startMinorRelations"))
+            view = TurnButtons.endOfRoundButtons(game)
             await interaction.channel.send(msg + ".", view=view)
+        await game.updateNamesAndOutRimTiles(interaction)  # fills in 'username' for old saves
         msg2 = f"{player['username']} Passed"
-        await game.updateNamesAndOutRimTiles(interaction)
         await interaction.message.delete()
         if "-" in interaction.channel.name:
             thread_name = interaction.channel.name.split("-")[0] + "-bot-map-updates"
@@ -226,7 +234,7 @@ class TurnButtons:
                            interaction: discord.Interaction,  buttonID: str):
         resource_type = buttonID.split("_")[1]
         resource_type2 = buttonID.split("_")[2]
-        trade_value = player["trade_value"]
+        trade_value = FactionData.trade_value(player, resource_type)
         if trade_value > player[resource_type]:
             await interaction.channel.send(f"{player['player_name']} does not have enough {resource_type} to trade.")
             return
@@ -239,11 +247,11 @@ class TurnButtons:
     @staticmethod
     async def offerBankruptcyResolution(interaction: discord.Interaction, p1: PlayerHelper):
         view = View()
-        trade_value = p1.stats['trade_value']
         view.add_item(Button(label="Remove Control of A Sector", style=discord.ButtonStyle.blurple,
                              custom_id=f"FCID{p1.stats['color']}_removeInfluenceStart"))
         for resource_type, button_style in [("materials", discord.ButtonStyle.gray),
                                             ("science", discord.ButtonStyle.gray)]:
+            trade_value = FactionData.trade_value(p1.stats, resource_type)
             if p1.stats[resource_type] >= trade_value:
                 view.add_item(Button(label=f"Trade {trade_value} {resource_type.capitalize()}",
                                      style=button_style,
@@ -263,6 +271,8 @@ class TurnButtons:
 
     @staticmethod
     async def readyForUpkeep(game: GamestateHelper, player, interaction: discord.Interaction, p1: PlayerHelper):
+        if await HiveButtons.blockPendingLocks(game, interaction, player):
+            return
         from Buttons.Influence import InfluenceButtons
         color = player["color"]
         pending = InfluenceButtons.pendingInfluence(game, player)
@@ -290,11 +300,15 @@ class TurnButtons:
 
     @staticmethod
     async def runUpkeep(game: GamestateHelper, interaction: discord.Interaction):
+        if await HiveButtons.blockPendingLocks(game, interaction):
+            return
         from helpers.CombatHelper import Combat
         from Buttons.DiscoveryTile import DiscoveryTileButtons
         # Upkeep clears every pass, so this stops a stale or queued second press from running another round.
         if not game.is_everyone_passed():
             await interaction.channel.send("Not everyone has passed, so upkeep has already run or can't run yet.")
+            return
+        if not await Combat.validateCombatPlayers(game, interaction.channel):
             return
         if len(Combat.findTilesInConflict(game)) > 0:
             await interaction.channel.send("It appears some tiles are still in conflict. "
@@ -312,6 +326,14 @@ class TurnButtons:
             msg = (" Some influence discs still have to be placed or declined in the Combat Phase:\n")
             for pos, offer in pending.items():
                 msg += f"Tile {pos}: {', '.join(offer['colors'])}\n"
+            await interaction.channel.send(msg)
+            return
+        harvesting = [player for player in game.gamestate["players"].values()
+                      if player.get("hiveHarvest") and not player.get("eliminated")]
+        if harvesting:
+            msg = " The Hive must finish Harvesting before upkeep can run:\n"
+            for player in harvesting:
+                msg += f"{player['player_name']} is Harvesting {game.get_tile_label(player['hiveHarvest'])}\n"
             await interaction.channel.send(msg)
             return
         # The Combat Phase ends here, so no Discovery Tile answer may wait for the next round's tech draw.
@@ -439,6 +461,7 @@ class TurnButtons:
         """Open Alliance leaving until the player takes an action or passes."""
         player["allianceLeaveClosed"] = False
         player.pop("actionFinished", None)
+        player.pop("gnatsUsed", None)
         game.gamestate["activePlayerColor"] = [player["color"]]
         game.update()
 
@@ -630,6 +653,55 @@ class TurnButtons:
             await InfluenceButtons.startInfluence(game, player, interaction)
 
     @staticmethod
+    def gnatsBlocker(game: GamestateHelper, player, action: str):
+        """Why the extra Gnats Build or Move cannot be taken now, or None when it can."""
+        from Buttons.Move import MoveButtons
+        from helpers.ShipHelper import PlayerShip
+        if action == "move":
+            if not MoveButtons.getListOfUnpinnedShipTiles(game, player, "int"):
+                return "you have no Interceptor that can move"
+            return None
+        if player["ship_stock"][0] < 1:
+            return "you have no Interceptor left in your ship stock"
+        orbitals = [pos for pos in game.get_owned_tiles(player)
+                    if f"{player['color']}-orb" in game.gamestate["board"][pos]["player_ships"]]
+        if not orbitals:
+            return "you have no sector with an Orbital to build in"
+        if PlayerHelper.build_budget(player) < PlayerShip(player, "int", orbitals[0]).cost:
+            return "you cannot afford an Interceptor"
+        return None
+
+    @staticmethod
+    async def gnatsAction(player, game: GamestateHelper, interaction: discord.Interaction, customID: str,
+                          player_helper: PlayerHelper):
+        """Gnats: one extra Build or Move activation after a regular action, for an Interceptor only.
+
+        It reuses the single free Pulsar build / discovery move, with the Interceptor filter in the flow."""
+        from Buttons.Build import BuildButtons
+        from Buttons.Move import MoveButtons
+        action = customID.split("_")[1]
+        if (not FactionData.has(player, "gnats") or player.get("passed") or player.get("gnatsUsed")
+                or action not in ("build", "move")):
+            await interaction.followup.send("The extra Gnats activation is not available.", ephemeral=True)
+            return
+        blocker = TurnButtons.gnatsBlocker(game, player, action)
+        if blocker:
+            await interaction.followup.send(f"No extra Gnats {action}: {blocker}.", ephemeral=True)
+            return
+        player_helper.stats["gnatsUsed"] = True
+        player_helper.stats.pop("actionFinished", None)
+        player_helper.stats["pulsarMove" if action == "move" else "pulsarBuild"] = True
+        player_helper.stats["gnatsBuild"] = action == "build"
+        game.update_player(player_helper)
+        await interaction.message.delete()
+        await interaction.channel.send(f"{player['player_name']} takes the extra Gnats {action} activation"
+                                       " (Interceptors only).")
+        if action == "build":
+            await BuildButtons.startBuild(game, player, interaction, "startBuild2", player_helper)
+        else:
+            await MoveButtons.startMove(game, player, interaction, "startMove_8_int", False)
+
+    @staticmethod
     async def undoLastTurn(player, game: GamestateHelper, interaction: discord.Interaction):
         view = View()
         await interaction.message.delete()
@@ -678,6 +750,8 @@ class TurnButtons:
     @staticmethod
     async def finishAction(player, game: GamestateHelper, interaction: discord.Interaction,
                            player_helper: PlayerHelper):
+        if await HiveButtons.blockPendingLocks(game, interaction, player):
+            return
         player_helper.stats.pop("pulsarBuild", None)
         if interaction.message is not None:
             try:
@@ -698,8 +772,8 @@ class TurnButtons:
         if FactionData.has(player, "phase_technology"):
             player_helper.stats.pop("phaseBuildsThisAction", None)
             player_helper.stats.pop("phaseSwappedThisAction", None)
-        for key in ("midasBoost", "infinitePossibilitiesUsed", "battleFocusUsed",
-                    "adaptiveUndo", "upgradeUndo", "infiniteUpgradeReturn", "infiniteUpgradeAvailable",
+        for key in ("midasBoost", "gnatsBuild", "infinitePossibilitiesUsed", "battleFocusUsed",
+                    "armadaBuiltClasses", "armadaMoves", "adaptiveUndo", "upgradeUndo", "infiniteUpgradeReturn", "infiniteUpgradeAvailable",
                     "researchUpgrade", "exploreFinishMessage"):
             player_helper.stats.pop(key, None)
         game.update_player(player_helper)
@@ -707,6 +781,12 @@ class TurnButtons:
         view = View()
         view.add_item(Button(label="End Turn", style=discord.ButtonStyle.red,
                              custom_id=f"FCID{player['color']}_endTurn"))
+        if FactionData.has(player, "gnats") and not player.get("passed") and not player.get("gnatsUsed"):
+            for action in ("Build", "Move"):
+                if TurnButtons.gnatsBlocker(game, player, action.lower()):
+                    continue
+                view.add_item(Button(label=f"Gnats: extra {action} (Interceptor)", style=discord.ButtonStyle.green,
+                                     custom_id=f"FCID{player['color']}_gnatsAction_{action.lower()}"))
         if len(PopulationButtons.findEmptyPopulation(game, player)) > 0 and player["colony_ships"] > 0:
             view.add_item(Button(label="Put Down Population", style=discord.ButtonStyle.gray,
                                  custom_id=f"FCID{player['color']}_startPopDrop"))

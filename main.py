@@ -9,6 +9,7 @@ from discord import app_commands
 from commands.setup_commands import SetupCommands
 from commands.player_commands import PlayerCommands
 from commands.search_commands import SearchCommands
+from commands.luminary_commands import LuminaryCommands
 # from helpers import ImageCache
 from helpers import ImageCache
 from helpers import DiscordRetry
@@ -38,6 +39,7 @@ class DiscordBot(commands.Bot):
         await self.add_cog(ButtonListener(self))
         await self.add_cog(GameCommands(self))
         await self.add_cog(SearchCommands(self))
+        await self.add_cog(LuminaryCommands(self))
         await self.add_cog(AdminCommands(self))
         if config.guild_id:
             guild = discord.Object(id=config.guild_id)

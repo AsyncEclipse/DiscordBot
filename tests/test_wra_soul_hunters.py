@@ -1,9 +1,12 @@
 """Soul-Hunters: one live soul per enemy sector whose player population the Wraith destroys."""
 
+import pytest
+
 from Buttons.Influence import InfluenceButtons
 from helpers.CombatHelper import Combat
 from helpers.DrawHelper import DrawHelper
 from helpers.PlayerHelper import PlayerHelper
+from helpers.ShipHelper import PlayerShip
 from tests.fakes import FakeInteraction, board_tile, player_stats, reload
 
 
@@ -39,13 +42,15 @@ def test_killing_an_orbital_population_captures_a_soul(make_game, run):
 
 
 def test_one_soul_for_the_last_enemy_player_cube(make_game, run):
-    game = soul_game(make_game)
+    game = soul_game(make_game, money_pop=(1,))
+    game.gamestate["board"]["101"]["neutraladv_pop"] = [1]
+    game.update()
     blue = game.getPlayerObjectFromColor("blue")
 
     run(Combat.killPop(game, "killPop_101_money_0", FakeInteraction(), blue))
     assert reload(game).get_player(1).get("wraithSouls", 0) == 0
 
-    run(Combat.killPop(game, "killPop_101_money_0", FakeInteraction(),
+    run(Combat.killPop(game, "killPop_101_neutraladv_0", FakeInteraction(),
                        reload(game).get_player(1)))
     state = reload(game)
     assert state.get_player(1)["wraithSouls"] == 1
@@ -62,14 +67,35 @@ def test_destroy_all_counts_once_per_sector_not_once_per_cube(make_game, run):
     assert reload(game).get_player(1).get("wraithSouls") == 1
 
 
-def test_neutral_and_own_cubes_do_not_count(make_game, run):
-    neutral = soul_game(make_game, money_pop=(), owner="red", game_id="n")
-    neutral.gamestate["board"]["101"]["neutral_pop"] = [1]
-    neutral.update()
-    run(Combat.killPop(neutral, "killPop_101_neutral_0", FakeInteraction(),
-                       neutral.getPlayerObjectFromColor("blue")))
-    assert reload(neutral).get_player(1).get("wraithSouls", 0) == 0
+@pytest.mark.parametrize("destroy_all", [False, True], ids=["bombardment", "destroy-all"])
+def test_destroying_enemy_population_on_spicas_neutral_planet_captures_a_soul(make_game, run, destroy_all):
+    wraith = player_stats("wra", color="white")
+    defender = player_stats("hyd", color="blue", owned_tiles=["423"])
+    spica = board_tile(["white-int"], owner="blue", sector=314, neutral_pop=[1])["314"]
+    game = make_game({"player_count": 2, "players": {"1": wraith, "2": defender},
+                      "board": {"423": spica}, "advanced_ai": False, "wa_ai": False})
+    player = game.get_player(1)
+    blueprints = ("int", "cru", "drd", "sb")
+    power_before = [PlayerShip(player, ship).total_energy for ship in blueprints]
+    points_before = DrawHelper(game.gamestate).get_public_points(player, False)
 
+    if destroy_all:
+        run(InfluenceButtons.removeInfluenceFinish(
+            game, FakeInteraction(), "removeInfluenceFinish_423_graveYard", True, player))
+    else:
+        run(Combat.killPop(game, "killPop_423_neutral_0", FakeInteraction(), player))
+
+    state = reload(game)
+    player = state.get_player(1)
+    assert state.gamestate["board"]["423"]["neutral_pop"] == [0]
+    assert state.get_player(2)["graveYard"] == ["neutral_pop"]
+    assert player["wraithSouls"] == 1
+    assert DrawHelper(state.gamestate).get_public_points(player, False) == points_before + 1
+    power_after = [PlayerShip(player, ship).total_energy for ship in blueprints]
+    assert power_after == [power + 1 for power in power_before]
+
+
+def test_own_cubes_do_not_count(make_game, run):
     own = soul_game(make_game, owner="blue", game_id="o")
     own.get_player(1)["owned_tiles"].append("101")
     own.update()

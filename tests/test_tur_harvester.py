@@ -378,3 +378,17 @@ def test_a_second_harvester_planet_press_on_one_prompt_is_ignored(start_game, pr
 
     placed = reload(game).get_player(1)["harvester_placements"]
     assert [p["square"] for p in placed] == [choices[0].split("_")[3]]
+
+
+def test_free_harvester_move_still_reaches_the_continuation(start_game, run, press):
+    game, channel = start_game(factions=["tur", "eri"])
+    game.add_tile("301", 0, "102")
+    view = View()
+    ExploreButtons.addHarvesterMoveButton(game, game.get_player(1), view)
+    run(channel.send("free move", view=view))
+    press(channel, 1, "FCIDblue_startMoveHarvester")
+    press(channel, 1, "FCIDblue_moveFrom_201_0_sb")
+    press(channel, 1, "FCIDblue_moveThisShip_201_starbase_0_all")
+    destination = next(cid for cid in buttons(channel) if cid.startswith("FCIDblue_moveTo_201_starbase_"))
+    press(channel, 1, destination)
+    assert "FCIDblue_finishAction" in buttons(channel)

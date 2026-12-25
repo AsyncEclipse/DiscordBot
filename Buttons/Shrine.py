@@ -35,8 +35,9 @@ class ShrineButtons:
         if player["colony_ships"] > 0 and FactionData.has(player, "colony_ship_resources"):
             extra += player["colony_ships"]
         trade = player["trade_value"]
-        matAval = player["materials"] + player["money"] // trade + player["science"] // trade + extra
-        moneyAval = player["money"] + player["science"] // trade + player["materials"] // trade + extra
+        sci = FactionData.trade_value(player, "science")
+        matAval = player["materials"] + player["money"] // trade + player["science"] // sci + extra
+        moneyAval = player["money"] + player["science"] // sci + player["materials"] // trade + extra
         scienceAval = player["science"] + player["money"] // trade + player["materials"] // trade + extra
         if resource == "material":
             return matAval
@@ -100,12 +101,11 @@ class ShrineButtons:
                                        f" in tile {tile} on a {planetType} planet {output}")
         if shrineCost > oldResource:
             view = View()
-            trade_value = player['trade_value']
             for resource_type, button_style in [("materials", discord.ButtonStyle.gray),
                                                 ("money", discord.ButtonStyle.green),
                                                 ("science", discord.ButtonStyle.blurple)]:
-                if player[resource_type] >= trade_value:
-                    view.add_item(Button(label=f"Pay {trade_value} {resource_type.capitalize()}",
+                if player[resource_type] >= FactionData.trade_value(player, resource_type):
+                    view.add_item(Button(label=f"Pay {FactionData.trade_value(player, resource_type)} {resource_type.capitalize()}",
                                          style=button_style,
                                          custom_id=f"FCID{player['color']}_payAtRatio_{resource_type}"))
             if player["colony_ships"] > 0 and FactionData.has(player, "colony_ship_resources"):
@@ -116,7 +116,7 @@ class ShrineButtons:
                                  custom_id=f"FCID{player['color']}_deleteMsg"))
             await interaction.channel.send(f"Attempted to pay a cost of {str(shrineCost)}.\n"
                                            "Please pay the rest of the cost"
-                                           f" by trading other resources at your trade ratio ({trade_value}:1)")
+                                           f" by trading other resources at your trade ratio ({FactionData.trade_ratio_text(player)})")
             await interaction.channel.send("Payment buttons", view=view)
         nums = [0, 1, 2]
         if any(count == n for n in nums):

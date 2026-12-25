@@ -14,7 +14,7 @@ class DiscoveryTileButtons:
     def can_gain_tech(player, tech_details):
         tracks = (("military", "grid", "nano") if tech_details["track"] == "any"
                   else (tech_details["track"],))
-        return any(len(player[f"{track}_tech"]) < FactionData.tech_track_max(player)
+        return any(FactionData.tech_count(player, track) < FactionData.tech_track_max(player)
                    for track in tracks)
 
     @staticmethod
@@ -287,14 +287,14 @@ class DiscoveryTileButtons:
         if "spoof" not in buttonID:
             await interaction.message.delete()
         if tech_type == "any":
-            if track and len(player[f"{track}_tech"]) < max_techs:
+            if track and FactionData.tech_count(player, track) < max_techs:
                 tech_type = track
             else:
                 view = View()
                 for track_name, label, style in (("military", "Military (Pink)", discord.ButtonStyle.red),
                                                  ("grid", "Grid (Green)", discord.ButtonStyle.green),
                                                  ("nano", "Nano (Yellow)", discord.ButtonStyle.gray)):
-                    if len(player[f"{track_name}_tech"]) >= max_techs:
+                    if FactionData.tech_count(player, track_name) >= max_techs:
                         continue
                     view.add_item(Button(label=label, style=style,
                                          custom_id=f"FCID{player['color']}_getFreeTech_{tech}_{track_name}"
@@ -307,7 +307,7 @@ class DiscoveryTileButtons:
                     game, tile, interaction.channel,
                     f"{player['player_name']} please choose the track this ancient tech should go on.", view)
                 return "discovery_tech"
-        if len(player[f"{tech_type}_tech"]) >= max_techs:
+        if FactionData.tech_count(player, tech_type) >= max_techs:
             await interaction.channel.send("That technology tray is full.")
             DiscoveryTileButtons.clearPendingResolution(game, tile)
             return True

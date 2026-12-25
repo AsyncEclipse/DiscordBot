@@ -27,7 +27,7 @@ class DiplomaticRelationsButtons:
     async def startMinorRelations(game: GamestateHelper, player, interaction: discord.Interaction):
         view = View()
         drawing = DrawHelper(game.gamestate)
-        money = (player["money"] + player["science"] // player["trade_value"]
+        money = (player["money"] + player["science"] // FactionData.trade_value(player, "science")
                  + player["materials"] // player["trade_value"])
         if player["colony_ships"] > 0 and FactionData.has(player, "colony_ship_resources"):
             money += player["colony_ships"]
@@ -57,13 +57,13 @@ class DiplomaticRelationsButtons:
         await interaction.channel.send(player_helper.adjust_money(-paid))
         if paid < cost:
             view = View()
-            trade_value = player['trade_value']
             val = paid
             for resource_type, button_style in [("materials", discord.ButtonStyle.gray),
                                                 ("science", discord.ButtonStyle.blurple)]:
-                if player[resource_type] >= trade_value:
-                    val += player[resource_type] // trade_value
-                    view.add_item(Button(label=f"Pay {trade_value} {resource_type.capitalize()}",
+                ratio = FactionData.trade_value(player, resource_type)
+                if player[resource_type] >= ratio:
+                    val += player[resource_type] // ratio
+                    view.add_item(Button(label=f"Pay {ratio} {resource_type.capitalize()}",
                                          style=button_style,
                                          custom_id=f"FCID{player['color']}_payAtRatio_{resource_type}"))
             if player["colony_ships"] > 0 and FactionData.has(player, "colony_ship_resources"):
@@ -74,7 +74,7 @@ class DiplomaticRelationsButtons:
                                  custom_id=f"FCID{player['color']}_deleteMsg"))
             await interaction.channel.send(f"Attempted to pay a cost of {str(cost)}.\n"
                                            "Please pay the rest of the cost by trading other resources"
-                                           f" at your trade ratio ({trade_value}:1).", view=view)
+                                           f" at your trade ratio ({FactionData.trade_ratio_text(player)}).", view=view)
         game.update_player(player_helper)
         if "Cube" in minor:
             view = View()
