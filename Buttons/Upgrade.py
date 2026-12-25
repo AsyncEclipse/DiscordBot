@@ -369,7 +369,7 @@ class UpgradeButtons:
                                      custom_id=(f"FCID{player['color']}_upgradeShip_"
                                                 f"{actions}_{ship2}_{discTileUpgrade}")))
         if FactionData.has(player, "adaptive_transformation") and actions > 0 \
-                and discTileUpgrade == "dummy":
+                and discTileUpgrade == "dummy" and (not player.get("passed") or isFreeRemoval):
             view.add_item(Button(label="Adaptive Transformation", style=discord.ButtonStyle.green,
                                  custom_id=f"FCID{player['color']}_adaptiveStart_{actions}_{discTileUpgrade}"))
         if discTileUpgrade == "phase":
@@ -524,6 +524,8 @@ class UpgradeButtons:
             actions -= 1
             if actions == FactionData.action_apt(player, "upgrade") - 1:
                 player_helper.spend_influence_on_action("upgrade")
+            if player.get("passed"):
+                actions = 0  # a Reaction is a single activation
         player_helper.specifyDetailsOfAction(
             f"Adaptive Transformation: {source_count} {source} -> {target_count} {target} in {pos}.")
         player_helper.stats["adaptiveUndo"] = {"stats": undo, "pos": pos, "removed": removed,

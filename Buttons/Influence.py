@@ -272,6 +272,10 @@ class InfluenceButtons:
                 and not p1.get("influenceActionReturned", 0)):
             await interaction.channel.send(f"{p1['player_name']} has no Influence Activations left this action.")
             return
+        if p1.get("influenceActionActive") and tileLoc in p1.get("influenceActionSectors", []):
+            await interaction.channel.send(f"{p1['player_name']} already used an Influence Activation in {tileLoc}"
+                                           " this action.")
+            return
         offer = game.gamestate.get("influenceOffers", {}).get(tileLoc)
         if offer is not None and p1["color"] not in offer["colors"]:
             await interaction.channel.send(f"{p1['player_name']} already declined the influence disc in {tileLoc}.")
@@ -289,6 +293,7 @@ class InfluenceButtons:
         game.gamestate.get("influenceOffers", {}).pop(tileLoc, None)
         game.add_control(p1["color"], tileLoc)
         if p1.get("influenceActionActive"):
+            p1.setdefault("influenceActionSectors", []).append(tileLoc)
             if p1.get("influenceActionReturned", 0):
                 p1["influenceActionReturned"] -= 1
             else:
@@ -326,6 +331,7 @@ class InfluenceButtons:
         player_helper.stats.pop("influenceActionActive", None)
         player_helper.stats.pop("influenceActionUsed", None)
         player_helper.stats.pop("influenceActionReturned", None)
+        player_helper.stats.pop("influenceActionSectors", None)
         player_helper.stats.pop("influenceColonyShipsRefreshed", None)
         player_helper.spend_influence_on_action("influence")
         game.update_player(player_helper)
@@ -354,6 +360,11 @@ class InfluenceButtons:
                 and player.get("influenceActionUsed", 0) >= FactionData.action_apt(player, "influence", 2)):
             await interaction.channel.send(f"{player['player_name']} has no Influence Activations left this action.")
             return
+        if (player is not None and delete and player.get("influenceActionActive")
+                and tileLoc in player.get("influenceActionSectors", [])):
+            await interaction.channel.send(f"{player['player_name']} already used an Influence Activation in"
+                                           f" {tileLoc} this action.")
+            return
         owner = game.gamestate["board"][tileLoc]["owner"]
         if owner == 0:
             await interaction.channel.send(f"No owner found of {tileLoc}.")
@@ -366,6 +377,7 @@ class InfluenceButtons:
         if player is not None and delete and player.get("influenceActionActive"):
             player["influenceActionUsed"] = player.get("influenceActionUsed", 0) + 1
             player["influenceActionReturned"] = player.get("influenceActionReturned", 0) + 1
+            player.setdefault("influenceActionSectors", []).append(tileLoc)
             game.update()
         await interaction.channel.send(f"{p1['player_name']} lost control of {tileLoc}.")
         if soulCaptured:
