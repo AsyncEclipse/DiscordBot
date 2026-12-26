@@ -544,12 +544,12 @@ class Combat:
         # The current ships may have just retreated or died; a tied side that has not acted is still next.
         gone = (currentSpeed, currentRoller) not in sortedSpeeds
         for speed, owner in sortedSpeeds:
-            if any([found, currentSpeed is None, currentRoller is None,
-                    currentSpeed is not None and speed < currentSpeed]):
-                return speed, owner
             if speed == currentSpeed and currentRoller == owner:
                 found = True
-            elif gone and speed == currentSpeed and [speed, owner] not in acted:
+            elif [speed, owner] in acted:
+                continue
+            elif any([found, currentSpeed is None, currentRoller is None,
+                      currentSpeed is not None and speed < currentSpeed, gone and speed == currentSpeed]):
                 return speed, owner
         return None
 
@@ -2861,6 +2861,8 @@ class Combat:
         colorOrAI = buttonID.split("_")[2]
         speed = buttonID.split("_")[3]
         destination = buttonID.split("_")[4]
+        if await Combat.refuseStaleRetreat(game, pos, colorOrAI, speed, interaction.channel):
+            return
         await Combat.completeRetreat(game, interaction, pos, colorOrAI, speed, destination, playerObj)
 
     @staticmethod
@@ -2965,10 +2967,23 @@ class Combat:
         return validTiles
 
     @staticmethod
+    async def refuseStaleRetreat(game: GamestateHelper, pos: str, color: str, speed, channel):
+        """Reposted prompts leave old retreat buttons behind; using one would skip the pending step."""
+        tile = game.gamestate["board"][pos]
+        step = [int(speed), color]
+        if step == [tile.get("currentSpeed"), tile.get("currentRoller")] and step not in tile.get("rolledSteps", []):
+            return False
+        await channel.send("That retreat is not available at this initiative step. Use the current prompt, or run"
+                           f" `/tile resume_combat tile_position:{pos}` to repost it.")
+        return True
+
+    @staticmethod
     async def startToRetreatUnits(game: GamestateHelper, buttonID: str, interaction: discord.Interaction):
         pos = buttonID.split("_")[1]
         colorOrAI = buttonID.split("_")[2]
         speed = buttonID.split("_")[3]
+        if await Combat.refuseStaleRetreat(game, pos, colorOrAI, speed, interaction.channel):
+            return
         Carapace.close_controls(game, pos)
         game.gamestate["board"][pos].setdefault("rolledSteps", []).append([int(speed), colorOrAI])
         game.setRetreatingUnits((int(speed), colorOrAI), pos)

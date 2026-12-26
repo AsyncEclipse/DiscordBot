@@ -267,3 +267,53 @@ def test_ships_that_left_cannot_roll_out_of_order(make_game, run):
     run(Combat.rollDice(game, f"rollDice_{POS}_white_2_defender", interaction))
     assert current(game) == (4, "white")
     assert not offered_ids(interaction)
+
+
+def test_an_old_retreat_button_cannot_skip_the_opponent(make_game, no_random, run):
+    """resume_combat reposts the prompt, so copies of its Retreat button outlive the turn."""
+    game = tied_retreat_battle(make_game)
+    interaction = FakeInteraction()
+    no_random([1] * 20)
+    run(Combat.promptNextSpeed(game, POS, interaction.channel, False))
+    run(Combat.refreshCombatPrompt(game, POS, interaction.channel))
+    old = f"startToRetreatUnits_{POS}_white_4"
+    assert offered_ids(interaction).count(f"FCIDwhite_rollDice_{POS}_white_4_deleteMsg") == 2
+    run(Combat.rollDice(game, f"rollDice_{POS}_white_4_deleteMsg", interaction))
+    run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_white_2", interaction))
+    assert current(game) == (2, "brown")
+
+    run(Combat.startToRetreatUnits(game, old, interaction))
+
+    tile = game.gamestate["board"][POS]
+    assert current(game) == (2, "brown")
+    assert "retreatPenaltywhite" not in tile
+    assert len(tile["unitsToRetreat"]) == 1
+
+
+def test_an_old_retreat_button_cannot_abandon_pending_hits(make_game, run):
+    game = tied_retreat_battle(make_game)
+    interaction = FakeInteraction()
+    game.gamestate["board"][POS].update(currentSpeed=4, currentRoller="white", rolledSteps=[[4, "white"]],
+                                        unresolvedHits=1)
+    run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_white_4", interaction))
+    assert current(game) == (4, "white")
+
+
+def test_an_old_destination_button_cannot_skip_the_opponent(make_game, run):
+    game = tied_retreat_battle(make_game)
+    interaction = FakeInteraction()
+    player = game.getPlayerObjectFromColor("white")
+    game.gamestate["board"][POS].update(currentSpeed=2, currentRoller="white", unitsToRetreat=[[2, "white"]])
+    finish = f"finishRetreatingUnits_{POS}_white_2_211"
+    run(Combat.finishRetreatingUnits(game, finish, interaction, player))
+    assert current(game) == (2, "brown")
+    run(Combat.finishRetreatingUnits(game, finish, interaction, player))
+    assert current(game) == (2, "brown")
+
+
+def test_catching_up_a_skipped_step_moves_on_to_the_next_unrolled_one(make_game):
+    game = tied_retreat_battle(make_game)
+    # 2 brown was skipped to roll 1 brown first; then 4 white is caught up out of order
+    game.gamestate["board"][POS].update(currentSpeed=4, currentRoller="white",
+                                        rolledSteps=[[2, "white"], [4, "white"]])
+    assert Combat.nextInitiative(game, POS)[:2] == (2, "brown")
