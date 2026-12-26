@@ -538,15 +538,19 @@ class Combat:
         return Combat.firstShotSideOf(game, tile.get("attacker"), tile.get("defender"))
 
     @staticmethod
-    def nextSpeedPair(sortedSpeeds, currentSpeed, currentRoller):
+    def nextSpeedPair(sortedSpeeds, currentSpeed, currentRoller, acted=()):
         """The pair after (currentSpeed, currentRoller) in a descending-speed list."""
         found = False
+        # The current ships may have just retreated or died; a tied side that has not acted is still next.
+        gone = (currentSpeed, currentRoller) not in sortedSpeeds
         for speed, owner in sortedSpeeds:
             if any([found, currentSpeed is None, currentRoller is None,
                     currentSpeed is not None and speed < currentSpeed]):
                 return speed, owner
             if speed == currentSpeed and currentRoller == owner:
                 found = True
+            elif gone and speed == currentSpeed and [speed, owner] not in acted:
+                return speed, owner
         return None
 
     @staticmethod
@@ -1561,10 +1565,29 @@ class Combat:
                     "That initiative step has already rolled this engagement round. Use the current prompt.")
                 return
             pending = [tile.get("currentSpeed"), tile.get("currentRoller")]
-            if (not auto and None not in pending and step != pending and pending not in rolled):
+            # Naming the skipped step means a confirmation cannot skip any other one.
+            override = f"_override-{pending[0]}-{pending[1]}"
+            if (not auto and None not in pending and step != pending and pending not in rolled
+                    and not buttonID.endswith(override)):
+                if tuple(step) not in Combat.getBothCombatantShipsBySpeed(
+                        game, Combat.sideOf(tile.get("defender")), Combat.sideOf(tile.get("attacker")),
+                        tile.get("player_ships", []), pos):
+                    await interaction.channel.send("No ships can roll at that initiative step any more."
+                                                   " Use the current prompt.")
+                    return
+                waiting = ("the AI" if pending[1] == "ai"
+                           else game.getPlayerObjectFromColor(pending[1])["player_name"])
+                missiles = f"{pending[0] - 99} missiles" if pending[0] > 90 else str(pending[0])
+                checker = "" if colorOrAI == "ai" else f"FCID{colorOrAI}_"
+                roll_id = buttonID.split("_override")[0].replace("_deleteMsg", "")
+                view = View()
+                view.add_item(Button(label="Roll Out Of Order", style=discord.ButtonStyle.red,
+                                     custom_id=f"{checker}{roll_id}_deleteMsg{override}"))
                 await interaction.channel.send(
-                    "That initiative step is not current. "
-                    f"Run `/tile resume_combat tile_position:{pos}` to repost the pending roll.")
+                    f"That initiative step is not current: the battle is waiting for {waiting} to roll Initiative"
+                    f" {missiles}. Rolling now can skip that roll this engagement round. Only continue if the"
+                    f" order is wrong. To repost the pending roll, run `/tile resume_combat tile_position:{pos}`.",
+                    view=view)
                 return
             # only a roll that goes ahead ends the shield choices for this round
             Carapace.close_controls(game, pos)
@@ -2646,12 +2669,13 @@ class Combat:
         sortedSpeeds = Combat.getBothCombatantShipsBySpeed(
             game, defender, attacker, tile["player_ships"], pos)
 
+        acted = tile.get("rolledSteps", [])
         phase = tile.get("firstShotPhase")
         if phase is not None and not repeat:
             firstShotSide = tile.get("firstShotSide") or []
             phaseSpeeds = [pair for pair in sortedSpeeds
                            if (pair[1] in firstShotSide) == (phase == "kurita")]
-            nextPair = Combat.nextSpeedPair(phaseSpeeds, currentSpeed, currentRoller)
+            nextPair = Combat.nextSpeedPair(phaseSpeeds, currentSpeed, currentRoller, acted)
             if nextPair is None:
                 # The delayed side only starts after the other side's whole first pass.
                 tile["firstShotPhase"] = "kurita" if phase == "opponent" else None
@@ -2662,7 +2686,7 @@ class Combat:
         elif repeat and currentSpeed is not None and currentRoller is not None:
             nextPair = (currentSpeed, currentRoller)
         else:
-            nextPair = Combat.nextSpeedPair(sortedSpeeds, currentSpeed, currentRoller)
+            nextPair = Combat.nextSpeedPair(sortedSpeeds, currentSpeed, currentRoller, acted)
         if nextPair is None and not repeat and tile.get("firstShotPhase") is None:
             # a fresh engagement round: Pounce only applies in the first one
             tile["engagementRound"] = tile.get("engagementRound", 1) + 1
@@ -2804,6 +2828,7 @@ class Combat:
                               colorOrAI: str, speed, destination: str, playerObj=None):
         oldLength = len(Combat.findPlayersInTile(game, pos))
         Carapace.close_controls(game, pos)
+        game.gamestate["board"][pos].setdefault("rolledSteps", []).append([int(speed), colorOrAI])
         game.removeCertainRetreatingUnits((int(speed), colorOrAI), pos)
         tile_map = game.gamestate["board"]
         player_ships = tile_map[pos]["player_ships"][:]
@@ -2945,6 +2970,7 @@ class Combat:
         colorOrAI = buttonID.split("_")[2]
         speed = buttonID.split("_")[3]
         Carapace.close_controls(game, pos)
+        game.gamestate["board"][pos].setdefault("rolledSteps", []).append([int(speed), colorOrAI])
         game.setRetreatingUnits((int(speed), colorOrAI), pos)
         tile_map = game.gamestate["board"]
         player_ships = tile_map[pos]["player_ships"][:]
