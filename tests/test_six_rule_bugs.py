@@ -140,9 +140,11 @@ def test_a_retreat_penalty_applies_once_every_group_has_announced(make_game, run
     assert len(groups) == 2
     interaction = FakeInteraction()
 
+    game.gamestate["board"][POS].update(currentSpeed=groups[0], currentRoller="blue")
     run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_blue_{groups[0]}", interaction))
     assert "retreatPenaltyblue" not in game.gamestate["board"][POS]
 
+    game.gamestate["board"][POS].update(currentSpeed=groups[1], currentRoller="blue")
     run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_blue_{groups[1]}", interaction))
     assert game.gamestate["board"][POS]["retreatPenaltyblue"] is True
 
@@ -169,6 +171,7 @@ def test_a_starbase_left_behind_keeps_the_reputation_draw(make_game, run, same_i
         game.getPlayerObjectFromColor("blue")["base_starbase_speed"] += speeds()["cru"] - speeds()["sb"]
     assert (speeds()["cru"] == speeds()["sb"]) == same_initiative
 
+    game.gamestate["board"][POS].update(currentSpeed=speeds()["cru"], currentRoller="blue")
     run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_blue_{speeds()['cru']}", FakeInteraction()))
 
     assert game.getReputationTilesToDraw(POS, "blue") == 1
