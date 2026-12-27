@@ -2665,10 +2665,6 @@ class Combat:
             nextPair = (currentSpeed, currentRoller)
         else:
             nextPair = Combat.nextSpeedPair(sortedSpeeds, currentSpeed, currentRoller)
-            if currentRoller in defender and (currentSpeed, currentRoller) not in sortedSpeeds:
-                # its ships just left: attacking ships tied with them have yet to act
-                nextPair = next((pair for pair in sortedSpeeds
-                                 if pair[0] == currentSpeed and pair[1] in attacker), nextPair)
         if nextPair is None and not repeat and tile.get("firstShotPhase") is None:
             # a fresh engagement round: Pounce only applies in the first one
             tile["engagementRound"] = tile.get("engagementRound", 1) + 1
