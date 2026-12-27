@@ -78,6 +78,7 @@ class ExploreButtons:
             with open("data/tileAdjacencies.properties", "rb") as f:
                 configs.load(f)
         tilesViewed = []
+        wormHoleGen = PlayerHelper.has_wormhole_generator(player)
         playerTiles = ExploreButtons.getListOfTilesPlayerIsIn(game, player)
         for tile in playerTiles:
             tile_entry = game.gamestate["board"][tile]
@@ -86,7 +87,8 @@ class ExploreButtons:
             for index, adjTile in enumerate(candidates):
                 tile_orientation_index = (index + int(tile_entry["orientation"]) // 60) % 6
                 if all([adjTile not in tilesViewed,
-                        stored is not None or tile_orientation_index in tile_entry["wormholes"],
+                        (stored is not None or wormHoleGen
+                         or tile_orientation_index in tile_entry["wormholes"]),
                         "back" in game.gamestate.get("board", {}).get(str(adjTile), {}).get("sector", [])]):
                     if (int(adjTile) > 299 and len(game.gamestate["tile_deck_300"]) == 0
                             and len(game.gamestate.get("tile_discard_deck_300", [])) == 0

@@ -66,12 +66,7 @@ class InfluenceButtons:
                 configs.load(f)
         tilesViewed = []
         tile_map = game.gamestate["board"]
-        player_helper = PlayerHelper(game.get_player_from_color(player["color"]), player)
-        techsResearched = player_helper.getTechs()
-        wormHoleGen = "wog" in techsResearched
-        if "shrine_in_storage" in player:
-            if all(player_helper.stats["shrine_in_storage"][n] == 0 for n in [0, 1, 2]):
-                wormHoleGen = True
+        wormHoleGen = PlayerHelper.has_wormhole_generator(player)
         tilesToInfluence = []
         playerTiles = InfluenceButtons.getListOfTilesPlayerIsInForInfluence(game, player)
         for tile in playerTiles:

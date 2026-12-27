@@ -1476,8 +1476,9 @@ class Combat:
             if speed == 1000:
                 msg = (f"{interaction.user.name}, choose what population to hit"
                         f" with the die that rolled a {dieNum}.")
-                view = Combat.getPopulationTargetView(game, colorOrAI, pos, hittableShips)
-                asyncio.create_task(interaction.channel.send(msg, view=view))
+                for _damage in range(dieDam):
+                    view = Combat.getPopulationTargetView(game, colorOrAI, pos, hittableShips)
+                    asyncio.create_task(interaction.channel.send(msg, view=view))
             else:
                 update = True
                 await Combat.offerHitPrompt(game, interaction, pos, colorOrAI, hittableShips,
@@ -1582,7 +1583,6 @@ class Combat:
         ships = Combat.getCombatantShipsBySpeed(game, colorOrAI, player_ships, pos)
         update = False
         reports = []
-        popRiftProtector = True
         deferredEnd = False
         is_wolf = speed != 1000 and FactionData.has(game.getPlayerObjectFromColor(colorOrAI), "wolf_pack")
         wolf_sixes = {}
@@ -1724,6 +1724,8 @@ class Combat:
                         die_source = die[3]
                         die_roll_id = die[4]
                         die_wolf_damage = die[5]
+                        # bombing splits a die into one hit per damage; it still backfires and rerolls once
+                        first_of_die = all(entry[4] != die_roll_id for entry in dieNums[:die_index])
                         hit_bonus = (spine_bonus if spine_mode == "spinehit"
                                      and die_source == cannon_index else 0)
                         die_damage_bonus = (spine_bonus if spine_mode == "spinedmg"
@@ -1790,12 +1792,14 @@ class Combat:
                                     "Lyra" in game.gamestate["players"][player]["name"],
                                     game.gamestate["players"][player]["colony_ships"] > 0,
                                     oldNumPeeps == len(Combat.findPlayersInTile(game, pos))]):
+                                    if not first_of_die:
+                                        continue
                                     viewLyr = View()
                                     label = "Reroll Die"
                                     buttonID = (f"FCID{colorOrAI}_rerollDie_{pos}_{colorOrAI}"
                                                 f"_{computerVal}_{dieColor}_{counter}_{rollerType}")
                                     riftButtonID = (f"FCID{colorOrAI}_resolveLyraRiftRoll_{pos}_{colorOrAI}"
-                                                f"_{str(dieNum)}_{str(speed)}_{str(dieDam)}_{counter}")
+                                                f"_{str(dieNum)}_{str(speed)}_{sum(die_hits)}_{counter}")
                                     viewLyr.add_item(Button(label=label, style=discord.ButtonStyle.green,
                                                             custom_id=buttonID))
                                     viewLyr.add_item(Button(label="Decline Reroll", style=discord.ButtonStyle.red,
@@ -1824,11 +1828,7 @@ class Combat:
                             if dieNum == 2 or dieNum == 3:
                                 continue
                             if dieNum == 1 or dieNum == 6:
-                                if dieNum != 6 or popRiftProtector:
-                                    shipRiftBackfire += 1
-                                if dieNum == 6 and speed == 1000:
-                                    popRiftProtector = False
-                                
+                                shipRiftBackfire += first_of_die
                             if dieNum > 3:
                                 hittableShips = Combat.getOpponentUnitsThatCanBeHit(game, colorOrAI, player_ships,
                                                                                     6, computerVal, pos, speed,
@@ -2220,9 +2220,10 @@ class Combat:
                     hittableShips = Combat.getOpponentUnitsThatCanBeHit(game, colorOrAI, player_ships,
                                                                         6, computerVal, pos, speed, ignoreShields)
             if hittableShips and speed == 1000:
-                await interaction.channel.send(
-                    f"{interaction.user.name}, choose what population to hit with the die that rolled a {dieNum}.",
-                    view=Combat.getPopulationTargetView(game, colorOrAI, pos, hittableShips))
+                for _damage in range(dieDam):
+                    await interaction.channel.send(
+                        f"{interaction.user.name}, choose what population to hit with the die that rolled a {dieNum}.",
+                        view=Combat.getPopulationTargetView(game, colorOrAI, pos, hittableShips))
             elif hittableShips:
                 nineLives = Combat.nine_lives_target(game, pos, colorOrAI, hittableShips)
                 if (dieColor != "pink" and nineLives
@@ -2956,13 +2957,9 @@ class Combat:
                    "They will be prompted to retreat when their turn comes around again.")
         await interaction.channel.send(message)
         ships = Combat.getCombatantShipsBySpeed(game, colorOrAI, player_ships, pos)
-        newSpeeds = 0
-        for ship in ships:
-            speed2 = ship[0]
-            if speed2 < 99 and speed2 != int(speed):
-                newSpeeds += 1
-                break
-        if newSpeeds < 1 or FactionData.has(player, "honour_victorious"):
+        retreating = {group_speed for group_speed, color in game.getRetreatingUnits(pos) if color == colorOrAI}
+        if (all(ship[0] >= 99 or ship[0] in retreating for ship in ships)
+                or FactionData.has(player, "honour_victorious")):
             game.setRetreatingPenalty(colorOrAI, pos)
             if FactionData.has(player, "honour_victorious"):
                 message = (f"{interaction.user.mention}'s honour: retreating any ship means no Battle Reputation"

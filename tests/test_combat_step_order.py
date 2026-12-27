@@ -174,3 +174,28 @@ def test_a_second_ship_type_does_not_roll_once_the_battle_is_over(make_game, no_
             if content and "rolled the following" in content] == [
                 "blue rolled the following with their 1 cruiser on initiative 1:"]
     assert "ai-anc" not in game.gamestate["board"][POS]["player_ships"]
+
+
+def test_a_retreat_penalty_applies_once_every_group_has_announced(make_game, run):
+    """RETREAT PENALTY: it is the attempt that counts, not whether the last ships get away."""
+    board = board_tile(["blue-int", "blue-cru", "red-cru"], 0)
+    board[POS].update(attacker=["blue"], defender=["red"])
+    game = make_game({"player_count": 2, "players": players("blue", "red"), "board": board})
+    groups = [speed for speed, owner in Combat.getBothCombatantShipsBySpeed(
+        game, ["red"], ["blue"], ["blue-int", "blue-cru"], POS) if owner == "blue"]
+    assert len(groups) == 2
+    interaction = FakeInteraction()
+
+    run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_blue_{groups[0]}", interaction))
+    assert "retreatPenaltyblue" not in game.gamestate["board"][POS]
+
+    run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_blue_{groups[1]}", interaction))
+    assert game.gamestate["board"][POS]["retreatPenaltyblue"] is True
+
+
+def test_starting_ships_entered_their_home_sector_first(start_game):
+    game, _channel = start_game()
+    game.add_units(["red-int"], "201")
+
+    assert game.gamestate["board"]["201"]["player_ships"][0].startswith("blue")
+    assert game.getEntryOrder("201") == ["blue", "red"]
