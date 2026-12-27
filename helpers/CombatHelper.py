@@ -2761,13 +2761,6 @@ class Combat:
                                          custom_id=(f"{checker}rollDice_{pos}_{nextOwner}_{str(nextSpeed)}"
                                                     "_deleteMsg")))
                 if nextSpeed < 99 and len(Combat.getRetreatTiles(game, pos, nextOwner)) > 0:
-                    shipsSpeeds = Combat.getCombatantShipsBySpeed(game, nextOwner, ships, pos)
-                    newSpeeds = 0
-                    for ship in shipsSpeeds:
-                        speed2 = ship[0]
-                        if speed2 < 99 and speed2 != int(nextSpeed):
-                            newSpeeds += 1
-                            break
                     if FactionData.has(playerObj, "ghosts") and Combat.has_retreatable_ship(
                             game, pos, nextOwner, nextSpeed):
                         msg += "You may also retreat them immediately, before they fire. "
@@ -2778,7 +2771,7 @@ class Combat:
                         view.add_item(Button(label=f"Retreat {initiative} Ships", style=discord.ButtonStyle.red,
                                              custom_id=(f"{checker}startToRetreatUnits_{pos}_"
                                                         f"{nextOwner}_{str(nextSpeed)}")))
-                    if newSpeeds < 1:
+                    if Combat.all_ships_retreating(game, pos, nextOwner, nextSpeed):
                         msg += ("You would lose out on the default"
                                 " 1 reputation for battling if you choose to retreat here.")
             else:
@@ -2842,6 +2835,16 @@ class Combat:
         await Combat.completeRetreat(game, interaction, pos, colorOrAI, speed, destination, playerObj)
 
     @staticmethod
+    def all_ships_retreating(game: GamestateHelper, pos: str, color: str, speed):
+        """Whether retreating the ships at this initiative leaves nobody fighting, which costs the default
+        Reputation draw. Starbases and Orbitals stay behind, even at the same initiative."""
+        leaving = {int(speed)} | {group for group, owner in game.getRetreatingUnits(pos) if owner == color}
+        stuck = {"orb"} if FactionData.has(game.getPlayerObjectFromColor(color), "queen") else {"orb", "sb"}
+        return all(ship_speed in leaving and unit_type not in stuck
+                   for ship_speed, unit_type, _count in Combat.getCombatantShipsBySpeed(
+                       game, color, game.gamestate["board"][pos].get("player_ships", []), pos))
+
+    @staticmethod
     def has_retreatable_ship(game: GamestateHelper, pos: str, color: str, speed):
         ships = game.gamestate["board"][pos].get("player_ships", [])
         for ship_speed, unit_type, _count in Combat.getCombatantShipsBySpeed(game, color, ships, pos):
@@ -2891,9 +2894,7 @@ class Combat:
             return
         tile.pop("ghostsRetreatPending", None)
         game.update()
-        ships = Combat.getCombatantShipsBySpeed(
-            game, color, game.gamestate["board"][pos].get("player_ships", []), pos)
-        if not any(ship[0] < 99 and ship[0] != int(speed) for ship in ships):
+        if Combat.all_ships_retreating(game, pos, color, speed):
             game.setRetreatingPenalty(color, pos)
         await Combat.completeRetreat(game, interaction, pos, color, speed, destination, playerObj)
 
@@ -2949,17 +2950,12 @@ class Combat:
         speed = buttonID.split("_")[3]
         Carapace.close_controls(game, pos)
         game.setRetreatingUnits((int(speed), colorOrAI), pos)
-        tile_map = game.gamestate["board"]
-        player_ships = tile_map[pos]["player_ships"][:]
         player = game.getPlayerObjectFromColor(colorOrAI)
         await interaction.message.delete()
         message = (f"{player['player_name']} has chosen to start to retreat the ships with initiative {speed}. "
                    "They will be prompted to retreat when their turn comes around again.")
         await interaction.channel.send(message)
-        ships = Combat.getCombatantShipsBySpeed(game, colorOrAI, player_ships, pos)
-        retreating = {group_speed for group_speed, color in game.getRetreatingUnits(pos) if color == colorOrAI}
-        if (all(ship[0] >= 99 or ship[0] in retreating for ship in ships)
-                or FactionData.has(player, "honour_victorious")):
+        if Combat.all_ships_retreating(game, pos, colorOrAI, speed) or FactionData.has(player, "honour_victorious"):
             game.setRetreatingPenalty(colorOrAI, pos)
             if FactionData.has(player, "honour_victorious"):
                 message = (f"{interaction.user.mention}'s honour: retreating any ship means no Battle Reputation"

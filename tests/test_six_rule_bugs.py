@@ -7,7 +7,7 @@ from Buttons.Upgrade import UpgradeButtons
 from helpers.CombatHelper import Combat
 from helpers.DrawHelper import DrawHelper
 from helpers.PlayerHelper import PlayerHelper
-from tests.fakes import FakeInteraction, buttons, offered_ids, players, reload
+from tests.fakes import POS, FakeInteraction, board_tile, buttons, offered_ids, players, reload
 
 
 def _adjacencies(name):
@@ -128,3 +128,47 @@ def test_free_removal_in_a_reaction_upgrade_keeps_the_activation(start_game, run
 
     assert player["influence_discs"] == discs - 1
     assert not any("_upgradeShip_" in custom_id for custom_id in buttons(channel))
+
+
+def test_a_retreat_penalty_applies_once_every_group_has_announced(make_game, run):
+    """RETREAT PENALTY: it is the attempt that counts, not whether the last ships get away."""
+    board = board_tile(["blue-int", "blue-cru", "red-cru"], 0)
+    board[POS].update(attacker=["blue"], defender=["red"])
+    game = make_game({"player_count": 2, "players": players("blue", "red"), "board": board})
+    groups = [speed for speed, owner in Combat.getBothCombatantShipsBySpeed(
+        game, ["red"], ["blue"], ["blue-int", "blue-cru"], POS) if owner == "blue"]
+    assert len(groups) == 2
+    interaction = FakeInteraction()
+
+    run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_blue_{groups[0]}", interaction))
+    assert "retreatPenaltyblue" not in game.gamestate["board"][POS]
+
+    run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_blue_{groups[1]}", interaction))
+    assert game.gamestate["board"][POS]["retreatPenaltyblue"] is True
+
+
+def test_starting_ships_entered_their_home_sector_first(start_game):
+    game, _channel = start_game()
+    game.add_units(["red-int"], "201")
+
+    assert game.gamestate["board"]["201"]["player_ships"][0].startswith("blue")
+    assert game.getEntryOrder("201") == ["blue", "red"]
+
+
+@pytest.mark.parametrize("same_initiative", [True, False])
+def test_a_starbase_left_behind_keeps_the_reputation_draw(make_game, run, same_initiative):
+    board = board_tile(["blue-cru", "blue-sb", "red-cru"], "blue")
+    board[POS].update(attacker=["red"], defender=["blue"])
+    game = make_game({"player_count": 2, "players": players("blue", "red"), "board": board})
+
+    def speeds():
+        return {kind: speed for speed, kind, _ in
+                Combat.getCombatantShipsBySpeed(game, "blue", ["blue-cru", "blue-sb"], POS)}
+
+    if same_initiative:
+        game.getPlayerObjectFromColor("blue")["base_starbase_speed"] += speeds()["cru"] - speeds()["sb"]
+    assert (speeds()["cru"] == speeds()["sb"]) == same_initiative
+
+    run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_blue_{speeds()['cru']}", FakeInteraction()))
+
+    assert game.getReputationTilesToDraw(POS, "blue") == 1
