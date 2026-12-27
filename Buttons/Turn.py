@@ -762,6 +762,10 @@ class TurnButtons:
             await interaction.followup.send("That action has already finished. Use the End Turn prompt.",
                                             ephemeral=True)
             return
+        if player_helper.stats.pop("upgradeUnpaid", False):
+            # returning Ship Parts is an Upgrade Action too, even when no new part is placed
+            player_helper.spend_influence_on_action("upgrade")
+            player_helper.specifyDetailsOfAction("Only removed Ship Parts.")
         player_helper.stats["actionFinished"] = True
         player_helper.stats["allianceLeaveClosed"] = True
         player_helper.stats.pop("influenceActionActive", None)

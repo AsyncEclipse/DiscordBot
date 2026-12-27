@@ -382,11 +382,15 @@ class UpgradeButtons:
             actions -= 1
             if actions == FactionData.action_apt(player, "upgrade") - 1 and discTileUpgrade == "dummy":
                 player_helper.spend_influence_on_action("upgrade")
+                player_helper.stats.pop("upgradeUnpaid", None)
             if one_per_class(player) and discTileUpgrade == "dummy":
                 used = player_helper.stats.setdefault("battleFocusUsed", [])
                 key = PlayerHelper.blueprint_key(ship)
                 if key not in used:
                     used.append(key)
+        if (isFreeRemoval and discTileUpgrade == "dummy"
+                and actions == FactionData.action_apt(player, "upgrade")):
+            player_helper.stats["upgradeUnpaid"] = True  # finishAction charges it if no part follows
         if newPart in DISCOVERY_PART_IDS and newPart in player_helper.stats["ancient_parts"]:
             player_helper.stats["ancient_parts"].remove(newPart)
         before = Hive.harvest_player_state(undo) if hive_free else None
@@ -590,6 +594,7 @@ class UpgradeButtons:
             actions -= 1
             if actions == FactionData.action_apt(player, "upgrade") - 1:
                 player_helper.spend_influence_on_action("upgrade")
+                player_helper.stats.pop("upgradeUnpaid", None)
             if player.get("passed"):
                 actions = 0  # a Reaction is a single activation
         player_helper.specifyDetailsOfAction(

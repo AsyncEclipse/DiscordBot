@@ -174,3 +174,16 @@ def test_a_second_ship_type_does_not_roll_once_the_battle_is_over(make_game, no_
             if content and "rolled the following" in content] == [
                 "blue rolled the following with their 1 cruiser on initiative 1:"]
     assert "ai-anc" not in game.gamestate["board"][POS]["player_ships"]
+
+
+def test_attackers_tied_with_a_group_that_left_still_act(make_game):
+    """Every ship type activates each Engagement Round, even when the tied defenders just retreated."""
+    board = board_tile(["blue-int", "red-int", "red-cru"], 0)
+    board[POS].update(attacker=["blue"], defender=["red"])
+    game = make_game({"player_count": 2, "players": players("blue", "red"), "board": board})
+    speed = next(s for s, owner in Combat.getBothCombatantShipsBySpeed(
+        game, ["red"], ["blue"], ["blue-int", "red-int"], POS) if owner == "red")
+    game.gamestate["board"][POS].update(currentSpeed=speed, currentRoller="red",
+                                        player_ships=["blue-int", "red-cru"])
+
+    assert Combat.nextInitiative(game, POS) == (speed, "blue", False)

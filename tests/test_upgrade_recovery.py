@@ -81,3 +81,36 @@ def test_empty_removes_only_installed_tiles_without_spending_a_disc(upgrade_game
     saved = reload(game).get_player(1)
     assert saved["interceptor_parts"][3] == "empty"
     assert saved["influence_discs"] == discs
+
+
+def test_an_upgrade_that_only_removes_parts_costs_one_disc(upgrade_game, press):
+    game, channel = upgrade_game
+    player = game.get_player(1)
+    player["old_interceptor_parts"] = list(player["interceptor_parts"])
+    player["interceptor_parts"][3] = "hul"
+    game.update()
+    discs = game.get_player(1)["influence_discs"]
+    actions = game.get_player(1)["upgrade_apt"]
+
+    press(channel, 1, f"FCIDblue_chooseUpgrade_{actions}_interceptor_hul_empty_3_dummy")
+    press(channel, 1, "FCIDblue_finishAction")
+
+    player = reload(game).get_player(1)
+    assert player["influence_discs"] == discs - 1
+    assert player["upgrade_action_counters"] == 1
+
+
+def test_removing_before_placing_a_part_costs_no_second_disc(upgrade_game, press):
+    game, channel = upgrade_game
+    player = game.get_player(1)
+    player["old_interceptor_parts"] = list(player["interceptor_parts"])
+    player["interceptor_parts"][3] = "hul"
+    game.update()
+    discs = game.get_player(1)["influence_discs"]
+    actions = game.get_player(1)["upgrade_apt"]
+
+    press(channel, 1, f"FCIDblue_chooseUpgrade_{actions}_interceptor_hul_empty_3_dummy")
+    press(channel, 1, f"FCIDblue_chooseUpgrade_{actions}_interceptor_empty_hul_3_dummy")
+    press(channel, 1, "FCIDblue_finishAction")
+
+    assert reload(game).get_player(1)["influence_discs"] == discs - 1

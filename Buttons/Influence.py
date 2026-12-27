@@ -437,6 +437,8 @@ class InfluenceButtons:
     async def eliminatePlayer(game: GamestateHelper, player, interaction: discord.Interaction,
                                     player_helper: PlayerHelper, delete:bool):
         player_helper.setEliminated(True)
+        had_first_player = player.get("firstPlayer")
+        player_helper.setFirstPlayer(False)
         if FactionData.has(player, "harvester"):
             player["harvester_placements"] = []
         if FactionData.has(player, "deep_space_explorers"):
@@ -475,6 +477,10 @@ class InfluenceButtons:
                 game.gamestate["peopleToCheckWith"].remove(player_color)
         except KeyError:
             pass
+        if had_first_player:  # the first remaining player to pass starts the next round
+            heir = next(iter(game.gamestate.get("pass_order", [])), None)
+            for seat in game.gamestate["players"].values():
+                seat["firstPlayer"] = seat["player_name"] == heir
         for pos in InfluenceButtons.pendingInfluence(game, player):
             InfluenceButtons.declineOffer(game, player, pos)
         game.update()
