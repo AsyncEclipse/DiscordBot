@@ -3794,11 +3794,13 @@ class Combat:
                 await interaction.message.edit(content="That ship was destroyed. Choose a remaining target for this hit.",
                                                view=view)
             else:
+                # A declared winner clears the pending hits, so a pending one means the battle is still open.
+                battle_open = tile.get("unresolvedHits", 0) > 0
                 game.setUnresolvedHits(max(0, tile.get("unresolvedHits", 0) - 1), pos)
                 await interaction.message.delete()
                 await interaction.channel.send("This hit has no remaining eligible targets; no additional ship was destroyed.")
                 if not tile.get("unresolvedHits", 0):
-                    if gnats_decided and await Combat.checkCombatEnd(
+                    if battle_open and await Combat.checkCombatEnd(
                             game, interaction, pos, len(Combat.findPlayersInTile(game, pos))):
                         return
                     if len(Combat.findSidesInTile(game, pos)) >= 2:

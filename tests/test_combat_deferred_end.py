@@ -5,6 +5,7 @@ pressed. If that hit removes the last ship of a side, the deferred path must cal
 `checkCombatEnd`; otherwise the pairing never advances.
 """
 import pytest
+from discord.ui import Button, View
 
 from helpers.CombatHelper import Combat
 from tests.fakes import FakeInteraction, POS, offered_ids, player_stats
@@ -122,3 +123,36 @@ def test_swarm_rift_backfire_choices_offer_one_reputation_draw(
     run(Combat.resolveGnatSacrifice(game, interaction, f"gnatsSacrifice_202_no_{tokens[-1]}"))
     run(Combat.assignHitTo(game, "assignHitTo_202_blue_ai-anc_6_3_defer", interaction, True))
     assert len(game.gamestate["reputationOffers"]) == 1
+
+
+def _press_stale_hit(game, run, monkeypatch, suffix):
+    """Press a hit button whose only target is already destroyed."""
+    hit = f"assignHitTo_{POS}_blue_red-int_4_1{suffix}"
+    view = View()
+    view.add_item(Button(label="x", custom_id=f"FCIDblue_{hit}"))
+    monkeypatch.setattr(View, "from_message", classmethod(lambda cls, message: view))
+    inter = FakeInteraction()
+    run(Combat.assignHitTo(game, hit, inter, True))
+    return [cid for cid in offered_ids(inter) if "drawReputation" in cid]
+
+
+@pytest.mark.parametrize("suffix, draws_at_kill, draws_at_stale_hit", [("_defer", 0, 2), ("", 2, 0)])
+def test_a_last_hit_without_a_target_ends_the_battle_once(make_game, run, monkeypatch, suffix,
+                                                          draws_at_kill, draws_at_stale_hit):
+    game = make_game({
+        "advanced_ai": 0,
+        "wa_ai": 0,
+        "player_count": 2,
+        "players": {"1": player_stats("hyd", color="blue", name="Hydran Progress"),
+                    "2": player_stats("hyd", color="red", name="Hydran Progress")},
+        "board": {POS: {"owner": 0, "sector": 101, "disctile": 0,
+                        "player_ships": ["blue-cru", "red-int"],
+                        "attacker": "blue", "defender": "red",
+                        "combatants": ["blue", "red"], "unresolvedHits": 2}},
+    })
+    inter = FakeInteraction()
+    run(Combat.assignHitTo(game, f"assignHitTo_{POS}_blue_red-int_6_9{suffix}", inter, True))
+    assert game.gamestate["board"][POS]["player_ships"] == ["blue-cru"]
+    assert len([cid for cid in offered_ids(inter) if "drawReputation" in cid]) == draws_at_kill
+
+    assert len(_press_stale_hit(game, run, monkeypatch, suffix)) == draws_at_stale_hit
