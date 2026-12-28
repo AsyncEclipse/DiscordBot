@@ -544,6 +544,7 @@ class TestAllianceCombatEnd:
 
         monkeypatch.setattr(Combat, "promptNextSpeed", staticmethod(prompt))
         interaction = FakeInteraction()
+        game.gamestate["board"][POS].update(currentSpeed=2, currentRoller="blue")
         run(Combat.finishRetreatingUnits(
             game, f"finishRetreatingUnits_{POS}_blue_2_102", interaction,
             game.getPlayerObjectFromColor("blue")))
@@ -594,6 +595,7 @@ class TestAllianceCombatEnd:
         }
         declared = _record_declared_winners(monkeypatch)
         interaction = FakeInteraction()
+        game.gamestate["board"][POS].update(currentSpeed=2, currentRoller="green")
         run(Combat.finishRetreatingUnits(game, f"finishRetreatingUnits_{POS}_green_2_102",
                                          interaction, game.getPlayerObjectFromColor("green")))
 
