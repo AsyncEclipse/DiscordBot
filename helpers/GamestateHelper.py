@@ -492,8 +492,8 @@ class GamestateHelper:
         if "orb" not in ship:
             self.remove_units([target], position)
         else:
-            self.remove_pop(["orbital_pop"], position,
-                            self.get_player_from_color(self.gamestate["board"][position]["owner"]), True)
+            if tile.get("orbital_pop"):  # absent until its first cube
+                self.remove_pop(["orbital_pop"], position, self.get_player_from_color(tile["owner"]), True)
             tile.get("damage_tracker", {}).pop(ship, None)
         if owner != "ai" and tile.get("owner") != owner:
             player = self.getPlayerObjectFromColor(owner)
@@ -545,8 +545,6 @@ class GamestateHelper:
         count = 1
         if "retreatPenalty" + color in self.gamestate["board"][position]:
             count = 0
-        if "damage_tracker" in self.gamestate["board"][position]:
-            del self.gamestate["board"][position]["damage_tracker"]
         if count == 0 and FactionData.has(self.getPlayerObjectFromColor(color), "honour_victorious"):
             # Kurita's card removes every Battle Rep draw after any retreat, including destroyed ships.
             self.gamestate["board"][position].pop(key, None)
@@ -965,12 +963,8 @@ class GamestateHelper:
         return neutralPop, orbitalPop
 
     def is_population_gone(self, pos):
-        tile = self.gamestate["board"][pos]
-        for planet in tile:
-            if "pop" in planet:
-                if tile[planet] and tile[planet][0] != 0:
-                    return False
-        return True
+        return not any(key.endswith("_pop") and cubes and any(cubes)
+                       for key, cubes in self.gamestate["board"][pos].items())
 
     def move_unit(self, ship, origin, destination):
         """Move a ship with its damage, choosing the healthiest copy of its type."""
@@ -1180,6 +1174,7 @@ class GamestateHelper:
                 home = self.get_system_coord(p1.stats["home_planet"])
                 for ship in FactionData.of(p1.stats).get("starting_ships", ["int"]):
                     self.gamestate["board"][home]["player_ships"].append(f"{p1.stats['color']}-{ship}")
+                self.noteUnitEntry(p1.stats["color"], home)
                 if FactionData.has(p1.stats, "money_is_power"):
                     tile = self.gamestate["board"][home]
                     if tile.get("moneyadv_pop") == [0] and p1.stats["money_pop_cubes"] > 0:

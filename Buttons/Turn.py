@@ -285,6 +285,11 @@ class TurnButtons:
         game.removeFromKey("peopleToCheckWith", color)
         if p1.checkBankrupt():
             await TurnButtons.offerBankruptcyResolution(interaction, p1)
+        # A ship due back from a Black Hole is still in play.
+        if not (player["owned_tiles"] or player.get("blackHoleReturn")
+                or any(_has_ship(color, tile.get("player_ships", [])) for tile in game.gamestate["board"].values())):
+            await InfluenceButtons.offerElimination(interaction.channel, player, "you have no ships and no sectors "
+                                                    "left after combat, so you are eliminated.")
         msg = f"{player['player_name']} has marked themselves as ready for upkeep."
         if len(game.gamestate["peopleToCheckWith"]) > 0:
             msg += " Still waiting on the following factions to press the ready for upkeep button:\n"
@@ -762,11 +767,16 @@ class TurnButtons:
             await interaction.followup.send("That action has already finished. Use the End Turn prompt.",
                                             ephemeral=True)
             return
+        if player_helper.stats.pop("upgradeUnpaid", False):
+            # returning Ship Parts is an Upgrade Action too, even when no new part is placed
+            player_helper.spend_influence_on_action("upgrade")
+            player_helper.specifyDetailsOfAction("Only removed Ship Parts.")
         player_helper.stats["actionFinished"] = True
         player_helper.stats["allianceLeaveClosed"] = True
         player_helper.stats.pop("influenceActionActive", None)
         player_helper.stats.pop("influenceActionUsed", None)
         player_helper.stats.pop("influenceActionReturned", None)
+        player_helper.stats.pop("influenceActionSectors", None)
         player_helper.stats.pop("influenceColonyShipsRefreshed", None)
         if FactionData.has(player, "phase_technology"):
             player_helper.stats.pop("phaseBuildsThisAction", None)

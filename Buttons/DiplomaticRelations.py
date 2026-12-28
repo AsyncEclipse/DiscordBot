@@ -106,6 +106,17 @@ class DiplomaticRelationsButtons:
                                        " diplomatic relations to", view=view)
 
     @staticmethod
+    def shipsForbidRelations(game: GamestateHelper, color1: str, color2: str):
+        """Either player has a ship in a sector the other controls or has a ship in."""
+        from helpers.CombatHelper import Combat
+        for pos, tile in game.gamestate.get("board", {}).items():
+            present = Combat.findPlayersInTile(game, pos)
+            for ours, theirs in ((color1, color2), (color2, color1)):
+                if ours in present and (theirs in present or tile.get("owner") == theirs):
+                    return True
+        return False
+
+    @staticmethod
     def getPlayersWithWhichDiplomatcRelationsCanBeFormed(game: GamestateHelper, player):
         from Buttons.Influence import InfluenceButtons
         players = []
@@ -139,7 +150,8 @@ class DiplomaticRelationsButtons:
                             if isinstance(rep, str) and player["color"] in rep:
                                 alreadyFriends = True
                         allowable = True
-            if allowable and not alreadyFriends:
+            if (allowable and not alreadyFriends and not DiplomaticRelationsButtons.shipsForbidRelations(
+                    game, player["color"], game.gamestate["players"][p2]["color"])):
                 players.append(p2)
 
         return players
@@ -181,6 +193,11 @@ class DiplomaticRelationsButtons:
                 await interaction.message.delete()
             return
         p2 = game.gamestate["players"][pID]
+        # ships may have moved since the offer was made
+        if DiplomaticRelationsButtons.shipsForbidRelations(game, player["color"], p2["color"]):
+            await interaction.followup.send(f"{interaction.user.mention}, relations cannot be formed while either"
+                                            " of you has ships in a sector the other controls or has ships in.")
+            return
         if not game.formRelationsBetween(player, p2):
             await interaction.followup.send(f"{interaction.user.mention}, one of you has no free ambassador"
                                             " left for this relation, or no free slot on their reputation track.")

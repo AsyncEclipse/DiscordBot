@@ -56,6 +56,7 @@ class ResearchButtons:
         await interaction.channel.send(f"{player['player_name']} acquired the tech {tech_details['name']}.{pricing}",
                                        file=image)
         player_helper.specifyDetailsOfAction(f"Researched {tech_details['name']}.")
+        player_helper.stats.pop("researchOwed", None)
         if player["science"] >= cost:
             msg = player_helper.adjust_science(-cost)
             game.update_player(player_helper)
@@ -87,8 +88,11 @@ class ResearchButtons:
                                                " if for some reason you should have more", view=view2)
                 return
             msg = player_helper.adjust_science(-paid)
-            game.update_player(player_helper)
             money_ratio = FactionData.of(player).get("money_trade_ratio", 1)
+            if money_ratio > 1:
+                # a 3:2 payment can overshoot, so payAtRatio needs to know what is still owed
+                player_helper.stats["researchOwed"] = cost - paid
+            game.update_player(player_helper)
             if money_ratio > 1:
                 await interaction.channel.send(f"Attempted to pay a cost of {str(cost)}{msg}.\n"
                                                "Please pay the rest of the cost by trading other resources "
@@ -481,6 +485,13 @@ class ResearchButtons:
             await interaction.channel.send(f"{player['player_name']} does not have enough {resource_type} to trade.")
             return
         msg = player_helper.adjust_resource(resource_type, -trade_value)
+        owed = player_helper.stats.pop("researchOwed", None)
+        if owed is not None:
+            covered = FactionData.of(player).get("money_trade_ratio", 1) if resource_type == "money" else 1
+            if covered > owed:
+                msg += player_helper.adjust_science(covered - owed)
+            elif covered < owed:
+                player_helper.stats["researchOwed"] = owed - covered
         game.update_player(player_helper)
         await interaction.channel.send(msg)
 
