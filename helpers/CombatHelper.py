@@ -36,6 +36,11 @@ class Combat:
     }
 
     @staticmethod
+    def sectorNumber(tile):
+        # shortcut: an exploded Supernova (397 or 398) counts as 397; store its number if their order ever matters.
+        return 397 if tile["sector"] == "supernovaExploded" else int(tile["sector"])
+
+    @staticmethod
     def exile_orbital_exists(game: GamestateHelper, pos):
         """A faction whose Orbitals count as Ships while they carry a Population Cube."""
         tile = game.gamestate["board"][pos]
@@ -139,7 +144,7 @@ class Combat:
                 # Don't start combat between draco and ancients
                 if Combat.isDracoAgainstAncients(game, tile):
                     continue
-                tiles.append((int(tile_map[tile]["sector"]), tile))
+                tiles.append((Combat.sectorNumber(tile_map[tile]), tile))
         sorted_tiles = sorted(tiles, key=lambda x: x[0], reverse=True)
         return sorted_tiles
 
@@ -156,7 +161,7 @@ class Combat:
                     and tile_map[tile]["owner"] not in side
                     and not any(game.areAllied(tile_map[tile]["owner"], color) for color in side)
                     and "ai" not in side):
-                tiles.append((int(tile_map[tile]["sector"]), tile))
+                tiles.append((Combat.sectorNumber(tile_map[tile]), tile))
         sorted_tiles = sorted(tiles, key=lambda x: x[0], reverse=True)
         return sorted_tiles
 
@@ -165,16 +170,16 @@ class Combat:
         tile_map = game.gamestate["board"]
         tiles = []
         for tile in tile_map:
-            if tile_map[tile].get("type") == "nebula":
+            if tile_map[tile].get("type") in ("nebula", "exploded"):
                 continue
             if Combat.isDracoAgainstAncients(game, tile):
                 if tile_map[tile].get("owner") == 0:
-                    tiles.append((int(tile_map[tile]["sector"]), tile))
+                    tiles.append((Combat.sectorNumber(tile_map[tile]), tile))
             else:
                 sides = Combat.findSidesInTile(game, tile)
                 if (len(sides) == 1 and "ai" not in sides[0] and tile_map[tile].get("owner") == 0
                         and tile_map[tile].get("type") != "nebula"):
-                    tiles.append((int(tile_map[tile]["sector"]), tile))
+                    tiles.append((Combat.sectorNumber(tile_map[tile]), tile))
         return sorted(tiles, key=lambda x: x[0], reverse=True)
 
     @staticmethod
@@ -1215,7 +1220,7 @@ class Combat:
             if not Combat.hasPendingCombatChoices(game, pos):
                 await Combat.promptNextSpeed(game, pos, channel, False, repeat=spine_pause)
             return
-        summary = (f"**Auto-Roll Summary — system {int(tile['sector'])}, position {pos}**\n"
+        summary = (f"**Auto-Roll Summary — system {Combat.sectorNumber(tile)}, position {pos}**\n"
                    f"The AI fired {shots['ai']} salvo{'s' if shots['ai'] != 1 else ''};"
                    f" the players fired {shots['players']} salvo{'s' if shots['players'] != 1 else ''}.\n"
                    f"Remaining ships: {Combat.describeSurvivors(game, pos)}")
@@ -1702,9 +1707,9 @@ class Combat:
                     # await interaction.channel.send(msg,file=drawing.append_images(dieFiles))
                     await Combat.sendCombatReports(interaction.channel, [msg + msg2])
                     oldNumPeeps = len(Combat.findPlayersInTile(game, pos))
-                    # A rift die defers the salvo's combat-end check, so every hit in
-                    # the same salvo must defer too or the kill is declared twice.
-                    salvo_defer = is_wolf or any(die[2] == "pink" for die in dieNums)
+                    # A rift die defers the roll's combat-end check, so every later hit in
+                    # the same roll must defer too or the kill is declared twice.
+                    salvo_defer = deferredEnd or is_wolf or any(die[2] == "pink" for die in dieNums)
                     allocation = None
                     if auto:
                         # Pool this salvo the way the bot already allocates the AI's hits.
@@ -1867,7 +1872,8 @@ class Combat:
                                                        deferEnd=True)
                         deferredEnd = True
 
-        if (deferredEnd and not is_wolf
+        # With hits still to aim, the last of them checks for the end.
+        if (deferredEnd and not is_wolf and not game.gamestate["board"][pos].get("unresolvedHits")
                 and (speed != 1000 or oldLength != len(Combat.findPlayersInTile(game, pos)))):
             await Combat.checkCombatEnd(game, interaction, pos, oldLength)
         hitsToAssign = 0
@@ -2312,7 +2318,8 @@ class Combat:
             return
         if tile.get("currentSpeed") == 1000:
             return
-        if len(Combat.findPlayersInTile(game, pos)) != old_length:
+        # An earlier reroll may already have destroyed the last enemy.
+        if len(Combat.findPlayersInTile(game, pos)) != old_length or not Combat.pairingStillPresent(game, pos):
             await Combat.checkCombatEnd(game, interaction, pos, old_length)
         else:
             await Combat.promptNextSpeed(game, pos, interaction.channel, True)
@@ -3499,14 +3506,14 @@ class Combat:
             players = game.gamestate["board"][pos]["combatants"]
         else:
             players = Combat.findPlayersInTile(game, pos)
-        system = int(game.gamestate["board"][pos]["sector"])
+        system = Combat.sectorNumber(game.gamestate["board"][pos])
         # Nebula Subsectors share a sector number, so number draws after any already queued for it
         countDraw = 1 + sum(q[0] == system for q in game.gamestate.get("queuedDraws", [])
                             + game.gamestate.get("queuedQuestions", []))
         countDraw = max([countDraw] + [offer["order"] + 1
                          for offer in game.gamestate.get("reputationOffers", {}).values()
                          if offer["system"] == system])
-        game.removeFromKey("tilesToResolve", int(game.gamestate["board"][pos]["sector"]))
+        game.removeFromKey("tilesToResolve", Combat.sectorNumber(game.gamestate["board"][pos]))
         await Combat.revertTechnoMagic(game, interaction.channel, pos)
         Carapace.clear(game, pos)
         entry_order = game.getCombatEntryOrder(pos)
@@ -3526,7 +3533,7 @@ class Combat:
                         game.gamestate.setdefault("battleRepAdjustments", {})[
                             f"{system}-{countDraw}-{playerColor}"] = 1 if side_survived else -1
                     if "tilesToResolve" in game.gamestate:
-                        game.addToKey("queuedQuestions", [int(game.gamestate["board"][pos]["sector"]),
+                        game.addToKey("queuedQuestions", [Combat.sectorNumber(game.gamestate["board"][pos]),
                                                           countDraw, playerColor])
                     game.gamestate.setdefault("reputationOffers", {})[f"{system}-{countDraw}-{playerColor}"] = {
                         "position": pos, "count": count, "system": system,
@@ -3557,8 +3564,8 @@ class Combat:
         winner_owns_or_allies = (winner is not None and owner != 0 and owner != "ai"
                                  and game.areAllied(winner, owner))
         # Nebula Sectors take no influence; their Discovery Tiles are offered at upkeep
-        nebula = game.gamestate["board"][pos].get("type") == "nebula"
-        if winner is not None and owner != winner and not winner_owns_or_allies and not nebula:
+        no_influence = game.gamestate["board"][pos].get("type") in ("nebula", "exploded")
+        if winner is not None and owner != winner and not winner_owns_or_allies and not no_influence:
             player = game.getPlayerObjectFromColor(winner)
             playerName = player["player_name"]
             if owner == 0:

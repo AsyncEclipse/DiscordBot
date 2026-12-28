@@ -213,8 +213,9 @@ class DraftButtons:
             hyperlane5 = True
         if count == 4 and hyperlane5:
             listOfTilesPos =["203", "205", "209", "211", "207", "201"]
-        listDefended = ["271", "272", "273", "274", "271"]
+        listDefended = ["271", "272", "273", "274"]
         random.shuffle(listDefended)
+        listDefended.append("271")  # only a solo game needs a fifth
         game.add_tile("000", 0, "001")
         for i in range(count):
             rotDet = (180 - 30 * (int(listOfTilesPos[i]) - 201)) % 360
