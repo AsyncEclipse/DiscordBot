@@ -419,14 +419,18 @@ class InfluenceButtons:
             await interaction.message.delete()
         p1 = game.getPlayerObjectFromColor(owner)
         if len(p1["owned_tiles"]) == 0:
-            view = View()
-            view.add_item(Button(label="Confirm Elimination", style=discord.ButtonStyle.red,
-                                            custom_id=f"FCID{p1['color']}_eliminatePlayer"))
-            view.add_item(Button(label="False Alarm", style=discord.ButtonStyle.gray,
-                                            custom_id=f"FCID{p1['color']}_deleteMsg"))
-            await interaction.channel.send(f"{p1['player_name']} you lost control of your last sector, and may be eliminated if you "
-                                           "cannot afford upkeep or if you have no more ships on the board. "
-                                           "Press this button to confirm elimination", view=view)
+            await InfluenceButtons.offerElimination(interaction.channel, p1, "you lost control of your last sector, and "
+                                                    "may be eliminated if you cannot afford upkeep or if you have no "
+                                                    "more ships on the board.")
+
+    @staticmethod
+    async def offerElimination(channel, player, reason):
+        view = View()
+        view.add_item(Button(label="Confirm Elimination", style=discord.ButtonStyle.red,
+                             custom_id=f"FCID{player['color']}_eliminatePlayer"))
+        view.add_item(Button(label="False Alarm", style=discord.ButtonStyle.gray,
+                             custom_id=f"FCID{player['color']}_deleteMsg"))
+        await channel.send(f"{player['player_name']} {reason} Press this button to confirm elimination", view=view)
 
     @staticmethod
     async def eliminatePlayer(game: GamestateHelper, player, interaction: discord.Interaction,
@@ -452,7 +456,7 @@ class InfluenceButtons:
                 # every population square, the Exiles' orbital included
                 for key, squares in game.gamestate["board"][tile].items():
                     if key.endswith("_pop") and squares:
-                        squares[0] = 0
+                        squares[:] = [0] * len(squares)
             game.gamestate["board"][tile]["player_ships"] = [e
                                                             for e in game.gamestate["board"][tile]["player_ships"]
                                                             if (player_color not in e or "mon" in e or "orb" in e)]
