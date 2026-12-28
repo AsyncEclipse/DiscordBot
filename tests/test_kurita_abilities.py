@@ -328,6 +328,7 @@ def _retreat_game(make_game, faction):
 @pytest.mark.parametrize("faction, penalty", [("kur", True), ("hyd", False)])
 def test_retreating_any_ship_draws_no_battle_rep(make_game, run, faction, penalty):
     game = _retreat_game(make_game, faction)
+    game.gamestate["board"][POS].update(currentSpeed=5, currentRoller="blue")
 
     run(Combat.startToRetreatUnits(game, f"startToRetreatUnits_{POS}_blue_5",
                                    FakeInteraction()))
