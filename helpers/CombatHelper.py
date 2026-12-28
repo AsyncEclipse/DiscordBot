@@ -2909,7 +2909,6 @@ class Combat:
     def getRetreatTiles(game: GamestateHelper, pos: str, color: str):
         playerObj = game.getPlayerObjectFromColor(color)
         player_helper = PlayerHelper(game.get_player_from_color(color), playerObj)
-        techsResearched = player_helper.getTechs()
         configs = Properties()
         if game.gamestate.get("5playerhyperlane"):
             if game.gamestate.get("player_count") == 5:
@@ -2924,7 +2923,7 @@ class Combat:
         else:
             with open("data/tileAdjacencies.properties", "rb") as f:
                 configs.load(f)
-        wormHoleGen = "wog" in techsResearched
+        wormHoleGen = PlayerHelper.has_wormhole_generator(playerObj)
         validTiles = []
         for tile in playerObj["owned_tiles"]:
             players = Combat.findPlayersInTile(game, tile)

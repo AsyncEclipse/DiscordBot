@@ -181,3 +181,18 @@ def test_a_battle_in_an_exploded_supernova_can_finish(start_game, press, run, no
     state = reload(game).gamestate
     assert sorted(o["color"] for o in state["reputationOffers"].values()) == ["blue", "red"]
     assert not ids(channel, "addInfluenceFinish_102")
+
+
+@pytest.mark.parametrize("has_shrines", [False, True])
+def test_lyra_shrines_let_ships_retreat_through_one_wormhole(start_game, has_shrines):
+    game, _ = start_game()
+    blue = game.getPlayerObjectFromColor("blue")
+    blue["faction"], blue["shrine_in_storage"] = "lyr", [0 if has_shrines else 1] * 3 + [1] * 6
+    game.add_tile("101", 0, "101")
+    game.add_control("blue", "101")
+    game.update()
+    board = game.gamestate["board"]
+    board["101"]["wormholes"], board["101"]["player_ships"] = list(range(6)), []
+    game.add_tile("102", 0, "102")
+    board["102"]["wormholes"] = []
+    assert ("101" in Combat.getRetreatTiles(game, "102", "blue")) is has_shrines
