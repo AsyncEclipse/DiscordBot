@@ -88,6 +88,12 @@ class PlayerHelper:
     def getTechs(self):
         return self.stats["military_tech"] + self.stats["grid_tech"] + self.stats["nano_tech"]
 
+    @staticmethod
+    def has_wormhole_generator(player):
+        """The Tech, or Lyra's first row of Shrines."""
+        return ("wog" in player.get("nano_tech", []) + player.get("grid_tech", []) + player.get("military_tech", [])
+                or not any(player.get("shrine_in_storage", [1])[:3]))
+
     def getTechType(self, tech: str):
         if tech in self.stats["nano_tech"]:
             return "nano"

@@ -145,6 +145,8 @@ class DrawHelper:
         with open("data/sectors.json") as f:
             tile_data = json.load(f)
         tile = tile_data[tileID]
+        # needs one wormhole on the shared edge, on either side, instead of two
+        wormHoleGen = PlayerHelper.has_wormhole_generator(player)
         wormholeStringsViewed = []
 
         def contains_all_chars(wormhole_string1, wormhole_string2):
@@ -172,7 +174,10 @@ class DrawHelper:
                 if "nebula_internal" in neighbor:
                     connected = any(position in self.gamestate["board"][source]["adjacent"]
                                     for source in [adjTile] + neighbor["nebula_internal"] if source in playerTiles)
-                if connected and adjTileWormholeNum in tile["wormholes"]:
+                facing = adjTileWormholeNum in tile["wormholes"]
+                if connected and facing and wormHoleGen:
+                    rotationWorks = True
+                elif connected and (facing or wormHoleGen):
                     for index2, adjTile2 in enumerate(configs.get(adjTile)[0].split(",")):
                         tile_orientation_index2 = (index2 +
                                                    int(self.gamestate["board"][adjTile]["orientation"]) // 60) % 6

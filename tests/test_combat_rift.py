@@ -13,8 +13,13 @@ Backfire is pooled per Ship type (dice of one type roll simultaneously), but a
 volley's backfire may be assigned to any of the owner's rift-armed ships, so a
 cruiser's two backfires can still destroy an interceptor.
 """
+import asyncio
+
+import pytest
+
 from helpers.CombatHelper import Combat
-from tests.fakes import FakeInteraction, POS, offered_labels, player_stats
+from helpers.PlayerHelper import PlayerHelper
+from tests.fakes import FakeInteraction, POS, offered_ids, offered_labels, player_stats
 
 
 def _player(color, pid, int_parts, cru_parts, name="Hydran Progress"):
@@ -118,3 +123,55 @@ def test_multi_opponent_salvo_does_not_spill_onto_third_player(make_game):
     ships = game.gamestate["board"][POS]["player_ships"][:]
     hits = Combat.getOpponentUnitsThatCanBeHit(game, "blue", ships, 6, 0, POS, 4)
     assert not any(s.startswith("red") for s in hits)
+
+
+@pytest.mark.parametrize("name", ["Enlightened of Lyra", "Hydran Progress"])
+@pytest.mark.parametrize("faces, backfire, cubes", [([6], 1, 3), ([6, 6], 2, 6), ([1, 1], 2, 0), ([5], 0, 2)])
+def test_bombing_backfires_once_per_die(make_game, no_random, run, monkeypatch, name, faces, backfire, cubes):
+    """Bombing gives one population prompt per damage, but it is still one die: one backfire, one reroll."""
+    players = [_player("blue", "1", ["rican"], ["rican"] * len(faces) + ["hul"] * 4, name=name),
+               _player("red", "2", ["rican"], ["rican"])]
+    game = _game(make_game, players, ["blue-cru"],
+                 extra={"owner": "red", "money_pop": [1, 1, 1], "science_pop": [1, 1, 1]})
+    dealt = []
+
+    async def record(_game, _color, _interaction, _pos, total, *_args, **_kwargs):
+        dealt.append(total)
+
+    monkeypatch.setattr(Combat, "applyRiftBackfire", staticmethod(record))
+    no_random(faces)
+    inter = FakeInteraction()
+
+    async def bomb():
+        await Combat.rollDice(game, f"rollDice_{POS}_blue_1000_deleteMsg", inter)
+        await asyncio.sleep(0)
+        declines = [i for i in offered_ids(inter) if "resolveLyraRiftRoll" in i]
+        assert len(declines) == (len(faces) if "Lyra" in name else 0)
+        for button in declines:
+            await Combat.resolveLyraRiftRoll(game, button.split("_", 1)[1], inter)
+        await asyncio.sleep(0)
+
+    run(bomb())
+    assert sum(dealt) == backfire
+    assert sum("what population to hit" in (content or "") for content, _ in inter.channel.sent) == cubes
+
+
+def test_lyra_rerolling_a_bombing_die_takes_the_new_roll_in_full(make_game, no_random, run):
+    players = [_player("blue", "1", ["rican"], ["rican", "hul", "hul"], name="Enlightened of Lyra"),
+               _player("red", "2", ["rican"], ["rican"])]
+    players[0][1]["colony_ships"] = 1
+    game = _game(make_game, players, ["blue-cru"],
+                 extra={"owner": "red", "money_pop": [1, 1, 1], "science_pop": [1, 1, 1]})
+    no_random([4, 6])
+    inter = FakeInteraction()
+
+    async def bomb():
+        await Combat.rollDice(game, f"rollDice_{POS}_blue_1000_deleteMsg", inter)
+        await asyncio.sleep(0)
+        reroll, = [i for i in offered_ids(inter) if "rerollDie" in i]
+        player = game.getPlayerObjectFromColor("blue")
+        await Combat.rerollDie(game, reroll.split("_", 1)[1], inter, player, PlayerHelper("1", player))
+
+    run(bomb())
+    assert sum("what population to hit" in (content or "") for content, _ in inter.channel.sent) == 3
+    assert _damage(game).get("blue-cru") == 1

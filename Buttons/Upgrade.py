@@ -448,6 +448,7 @@ class UpgradeButtons:
             if discTileUpgrade == "dummy" and not player.get("upgradeActionCharged"):
                 player_helper.spend_influence_on_action("upgrade")
                 player_helper.stats["upgradeActionCharged"] = True
+                player_helper.stats.pop("upgradeUnpaid", None)
             if discTileUpgrade == "dummy":
                 player_helper.stats["reactUpgradeNeedsStarbase"] = bool(
                     FactionData.starbase_react_bonus(player) and actions == 1 and ship != "starbase")
@@ -456,6 +457,9 @@ class UpgradeButtons:
                 key = PlayerHelper.blueprint_key(ship)
                 if key not in used:
                     used.append(key)
+        if (isFreeRemoval and discTileUpgrade == "dummy"
+                and actions == FactionData.action_apt(player, "upgrade")):
+            player_helper.stats["upgradeUnpaid"] = True  # finishAction charges it if no part follows
         if newPart in DISCOVERY_PART_IDS and newPart in player_helper.stats["ancient_parts"]:
             player_helper.stats["ancient_parts"].remove(newPart)
         before = Hive.harvest_player_state(undo) if hive_free else None
@@ -483,7 +487,8 @@ class UpgradeButtons:
         used = set(player_helper.stats.get("battleFocusUsed", []))
         free_editor = discTileUpgrade == "free" and not cog_free
         bonus_only = starbase_only_react(player, actions, discTileUpgrade)
-        if actions > 0 and (not player.get("passed") or FactionData.starbase_react_bonus(player)) \
+        # a passed player's Reaction is one activation, which a free removal does not use up
+        if actions > 0 and (not player.get("passed") or isFreeRemoval or FactionData.starbase_react_bonus(player)) \
                 and (discTileUpgrade != "free" or free_editor):
             for ship2 in game.getShipsWithParts(player):
                 if hive_free and ship2 != "starbase":
@@ -498,7 +503,7 @@ class UpgradeButtons:
                                      custom_id=(f"FCID{player['color']}_upgradeShip_"
                                                 f"{actions}_{ship2}_{discTileUpgrade}")))
         if FactionData.has(player, "adaptive_transformation") and actions > 0 \
-                and discTileUpgrade == "dummy":
+                and discTileUpgrade == "dummy" and (not player.get("passed") or isFreeRemoval):
             view.add_item(Button(label="Adaptive Transformation", style=discord.ButtonStyle.green,
                                  custom_id=f"FCID{player['color']}_adaptiveStart_{actions}_{discTileUpgrade}"))
         if discTileUpgrade == "phase":
@@ -661,6 +666,9 @@ class UpgradeButtons:
             actions -= 1
             if actions == FactionData.action_apt(player, "upgrade") - 1:
                 player_helper.spend_influence_on_action("upgrade")
+                player_helper.stats.pop("upgradeUnpaid", None)
+            if player.get("passed"):
+                actions = 0  # a Reaction is a single activation
         player_helper.specifyDetailsOfAction(
             f"Adaptive Transformation: {source_count} {source} -> {target_count} {target} in {pos}.")
         player_helper.stats["adaptiveUndo"] = {"stats": undo, "pos": pos, "removed": removed,

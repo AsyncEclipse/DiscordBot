@@ -22,7 +22,7 @@ def find_button(channel, prefix):
 
 
 def setup_wave(games_dir, run, channel):
-    random.seed(0)
+    random.seed(2)  # some seeds deal a galaxy without the Harvester's square
     GameInit("Wave 1 first round", [[i, f"<@{i}>"] for i in range(1, 9)],
              "def", True, True, False, False, community_factions=True).create_game()
     game = GamestateHelper(None, "aeb1")

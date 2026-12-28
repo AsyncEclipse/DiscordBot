@@ -786,6 +786,10 @@ class TurnButtons:
             await interaction.followup.send("That action has already finished. Use the End Turn prompt.",
                                             ephemeral=True)
             return
+        if player_helper.stats.pop("upgradeUnpaid", False):
+            # returning Ship Parts is an Upgrade Action too, even when no new part is placed
+            player_helper.spend_influence_on_action("upgrade")
+            player_helper.specifyDetailsOfAction("Only removed Ship Parts.")
         player_helper.stats["actionFinished"] = True
         player_helper.stats["upgradeActionActive"] = False
         player_helper.stats["moveActionActive"] = False
@@ -793,6 +797,7 @@ class TurnButtons:
         player_helper.stats.pop("influenceActionActive", None)
         player_helper.stats.pop("influenceActionUsed", None)
         player_helper.stats.pop("influenceActionReturned", None)
+        player_helper.stats.pop("influenceActionSectors", None)
         player_helper.stats.pop("influenceColonyShipsRefreshed", None)
         if FactionData.has(player, "phase_technology"):
             player_helper.stats.pop("phaseBuildsThisAction", None)

@@ -545,8 +545,6 @@ class GamestateHelper:
         count = 1
         if "retreatPenalty" + color in self.gamestate["board"][position]:
             count = 0
-        if "damage_tracker" in self.gamestate["board"][position]:
-            del self.gamestate["board"][position]["damage_tracker"]
         if count == 0 and FactionData.has(self.getPlayerObjectFromColor(color), "honour_victorious"):
             # Kurita's card removes every Battle Rep draw after any retreat, including destroyed ships.
             self.gamestate["board"][position].pop(key, None)
@@ -1180,6 +1178,7 @@ class GamestateHelper:
                 home = self.get_system_coord(p1.stats["home_planet"])
                 for ship in FactionData.of(p1.stats).get("starting_ships", ["int"]):
                     self.gamestate["board"][home]["player_ships"].append(f"{p1.stats['color']}-{ship}")
+                self.noteUnitEntry(p1.stats["color"], home)
                 if FactionData.has(p1.stats, "money_is_power"):
                     tile = self.gamestate["board"][home]
                     if tile.get("moneyadv_pop") == [0] and p1.stats["money_pop_cubes"] > 0:

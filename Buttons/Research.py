@@ -62,6 +62,7 @@ class ResearchButtons:
         await interaction.channel.send(f"{player['player_name']} acquired the tech {tech_details['name']}.{pricing}",
                                        file=image)
         player_helper.specifyDetailsOfAction(f"Researched {tech_details['name']}.")
+        player_helper.stats.pop("researchOwed", None)
         if free:
             pass
         elif player["science"] >= cost:
@@ -564,7 +565,13 @@ class ResearchButtons:
             return
         msg = player_helper.adjust_resource(resource_type, -trade_value)
         if research:
-            owed = int(player["researchOwed"]) - 1
+            owed = int(player["researchOwed"])
+            covered = FactionData.of(player).get("money_trade_ratio", 1) if resource_type == "money" else 1
+            if covered > owed:
+                msg += player_helper.adjust_science(covered - owed)
+                owed = 0
+            else:
+                owed -= covered
             player_helper.stats["researchOwed"] = owed
         game.update_player(player_helper)
         await interaction.channel.send(msg)
