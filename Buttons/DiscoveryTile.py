@@ -103,6 +103,9 @@ class DiscoveryTileButtons:
                 and board_tile["owner"] != player["color"]):
             msg = (f"{player['player_name']} you explored a discovery tile and found a {discName}. "
                    "You do not control your Starting Sector to place it in, so you must keep it for 2 points.")
+        elif discTile_data[disc]["spawn"] == "cruiser" and player["ship_stock"][1] < 1:
+            msg = (f"{player['player_name']} you explored a discovery tile and found a {discName}. "
+                   "You have no unbuilt Cruiser to place, so you must keep it for 2 points.")
         else:
             view.add_item(Button(label="Use it for its ability", style=discord.ButtonStyle.green,
                                  custom_id=f"FCID{player['color']}_usedDiscForAbility_{disc}_{tile}"))

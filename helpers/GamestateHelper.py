@@ -653,6 +653,7 @@ class GamestateHelper:
             else:
                 self.gamestate["board"][position]["player_ships"].append(i)
         self.noteUnitEntry(color, position)
+        self.pruneEntryOrder(position)
         self.update()
 
     def getEntryOrder(self, position):
@@ -676,12 +677,18 @@ class GamestateHelper:
             entryOrder.append(color)
 
     def pruneEntryOrder(self, position):
-        """Drop colours with no ships left; they are no longer in the sector."""
+        """Drop colours with no ships left; they are no longer in the sector. Monoliths and Orbitals are
+        no ships, except an Orbital of the Exiles from the moment it gets a cube until it loses it."""
+        from helpers.CombatHelper import Combat
         tile = self.gamestate["board"].get(position)
         if tile is None or "entryOrder" not in tile:
             return
-        present = [ship.split("-")[0] for ship in tile.get("player_ships", [])]
+        present = [ship.split("-")[0] for ship in tile.get("player_ships", [])
+                   if "mon" not in ship and ("orb" not in ship or Combat.exile_orbital_exists(self, position))]
         tile["entryOrder"] = [color for color in tile["entryOrder"] if color in present]
+        for color in present:
+            if color != "ai":
+                self.noteUnitEntry(color, position)
 
     def displayPlayerStats(self, player):
         money = player["money"]
@@ -789,6 +796,8 @@ class GamestateHelper:
         owner = self.gamestate["board"][pos].get("owner")
         if isinstance(owner, str):
             colors_seen[owner] = 1  # the controlling player always battles last, whenever they entered
+        for color in self.getEntryOrder(pos):
+            colors_seen.setdefault(color, len(colors_seen))
 
         for item in arr:
             color = item.split('-')[0]
@@ -841,6 +850,8 @@ class GamestateHelper:
             self.gamestate["board"][position][f"{originalType}_pop"][number] += 1
         else:
             self.gamestate["board"][position][f"{originalType}_pop"] = [1]
+        if originalType == "orbital":
+            self.pruneEntryOrder(position)
         if popType.replace("adv", "") + "_pop_cubes" in self.gamestate["players"][playerID]:
             self.gamestate["players"][playerID][popType.replace("adv", "") + "_pop_cubes"] -= 1
         self.update()
@@ -930,6 +941,8 @@ class GamestateHelper:
                     if num > 0:
                         self.gamestate["board"][position][i][val] = num - 1
                         found = True
+                        if i == "orbital_pop":
+                            self.pruneEntryOrder(position)
                         harvested = self.gamestate["board"][position].get("harvestTypes", {}).pop(
                             f"{i[:-4]}{val + 1}", None)
                         if harvested:
