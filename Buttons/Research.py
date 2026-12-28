@@ -552,7 +552,9 @@ class ResearchButtons:
         resource_type = parts[1]
         # the ratio rides in the id (Goblins pay 6 for Science); ids posted before it existed carry none
         trade_value = int(parts[2]) if len(parts) > 2 else FactionData.trade_value(player, resource_type)
-        research = len(parts) > 3 and parts[3] == "research"
+        # older two-part ids predate the _research suffix and are research when a cost is owed
+        research = ((len(parts) == 2 and "researchOwed" in player)
+                    or (len(parts) > 3 and parts[3] == "research"))
         if research:
             if "researchOwed" not in player:
                 await interaction.followup.send("That research payment is no longer available.", ephemeral=True)
