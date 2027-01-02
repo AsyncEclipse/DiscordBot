@@ -2,7 +2,6 @@ import asyncio
 import logging
 import discord
 from Buttons.DiscoveryTile import DiscoveryTileButtons
-from Buttons.Explore import ExploreButtons
 from Buttons.Population import PopulationButtons
 from Buttons.Turn import TurnButtons
 from helpers import FactionData, Hive
@@ -49,7 +48,6 @@ class InfluenceButtons:
 
     @staticmethod
     def getTilesToInfluence(game: GamestateHelper, player):
-        from helpers.CombatHelper import Combat
         configs = Properties()
         if game.gamestate.get("5playerhyperlane"):
             if game.gamestate.get("player_count") == 5:
@@ -85,14 +83,8 @@ class InfluenceButtons:
                         continue
                     if "player_ships" not in game.gamestate["board"][adjTile]:
                         continue
-                    playerShips = game.gamestate["board"][adjTile]["player_ships"][:]
-                    playerShips.append(player["color"])
-                    # AI ships are checked by pinning below, including Draco's Ancient exception.
-                    colorsInTile = [c for c in Combat.findPlayersInTile(game, adjTile)
-                                    if c not in (player["color"], "ai") and not game.areAllied(player["color"], c)]
-                    if all([game.gamestate["board"][adjTile].get("owner") == 0,
-                            ExploreButtons.doesPlayerHaveUnpinnedShips(player, playerShips, game, adjTile),
-                            len(colorsInTile) == 0, "ai-grd" not in playerShips]):
+                    if (game.gamestate["board"][adjTile].get("owner") == 0
+                            and not InfluenceButtons.hasOpponentShips(game, player, adjTile)):
                         tilesToInfluence.append(adjTile)
             if tile_map[tile].get("warp", 0) == 1:
                 for tile2 in tile_map:
@@ -104,28 +96,29 @@ class InfluenceButtons:
                             continue
                         if "player_ships" not in game.gamestate["board"][tile2]:
                             continue
-                        playerShips = game.gamestate["board"][tile2]["player_ships"][:]
-                        playerShips.append(player["color"])
-                        colorsInTile = [c for c in Combat.findPlayersInTile(game, tile2)
-                                        if c not in (player["color"], "ai") and not game.areAllied(player["color"], c)]
-                        if all([game.gamestate["board"][tile2].get("owner") == 0,
-                                ExploreButtons.doesPlayerHaveUnpinnedShips(player, playerShips, game, tile2),
-                                len(colorsInTile) == 0]):
+                        if (game.gamestate["board"][tile2].get("owner") == 0
+                                and not InfluenceButtons.hasOpponentShips(game, player, tile2)):
                             tilesToInfluence.append(tile2)
             if tile not in tilesViewed:
                 tilesViewed.append(tile)
-                playerShips = game.gamestate["board"][tile]["player_ships"][:]
-                playerShips.append(player["color"])
-                if all([game.gamestate["board"][tile].get("owner") == 0,
-                        ExploreButtons.doesPlayerHaveUnpinnedShips(player, playerShips, game, tile)]):
-                    if any("ai" in s for s in playerShips):
-                        if any("anc" in s for s in playerShips):
-                            if not FactionData.has(player, "may_not_fight_ancients"):
-                                continue
-                        else:
-                            continue
+                if (game.gamestate["board"][tile].get("owner") == 0
+                        and not InfluenceButtons.hasOpponentShips(game, player, tile)):
                     tilesToInfluence.append(tile)
         return tilesToInfluence
+
+    @staticmethod
+    def hasOpponentShips(game: GamestateHelper, player, tile):
+        """Any opponent ship blocks Influence (p. 14), however outnumbered; Draco may coexist with Ancients."""
+        from helpers.CombatHelper import Combat
+        for color in Combat.findPlayersInTile(game, tile):
+            if color == "ai":
+                aiShips = [ship for ship in game.gamestate["board"][tile]["player_ships"] if ship.startswith("ai-")]
+                if (not FactionData.has(player, "may_not_fight_ancients")
+                        or any("anc" not in ship for ship in aiShips)):
+                    return True
+            elif color != player["color"] and not game.areAllied(player["color"], color):
+                return True
+        return False
 
     @staticmethod
     def getListOfTilesPlayerIsInForInfluence(game, player):
@@ -419,14 +412,18 @@ class InfluenceButtons:
             await interaction.message.delete()
         p1 = game.getPlayerObjectFromColor(owner)
         if len(p1["owned_tiles"]) == 0:
-            view = View()
-            view.add_item(Button(label="Confirm Elimination", style=discord.ButtonStyle.red,
-                                            custom_id=f"FCID{p1['color']}_eliminatePlayer"))
-            view.add_item(Button(label="False Alarm", style=discord.ButtonStyle.gray,
-                                            custom_id=f"FCID{p1['color']}_deleteMsg"))
-            await interaction.channel.send(f"{p1['player_name']} you lost control of your last sector, and may be eliminated if you "
-                                           "cannot afford upkeep or if you have no more ships on the board. "
-                                           "Press this button to confirm elimination", view=view)
+            await InfluenceButtons.offerElimination(interaction.channel, p1, "you lost control of your last sector, and "
+                                                    "may be eliminated if you cannot afford upkeep or if you have no "
+                                                    "more ships on the board.")
+
+    @staticmethod
+    async def offerElimination(channel, player, reason):
+        view = View()
+        view.add_item(Button(label="Confirm Elimination", style=discord.ButtonStyle.red,
+                             custom_id=f"FCID{player['color']}_eliminatePlayer"))
+        view.add_item(Button(label="False Alarm", style=discord.ButtonStyle.gray,
+                             custom_id=f"FCID{player['color']}_deleteMsg"))
+        await channel.send(f"{player['player_name']} {reason} Press this button to confirm elimination", view=view)
 
     @staticmethod
     async def eliminatePlayer(game: GamestateHelper, player, interaction: discord.Interaction,
@@ -452,7 +449,7 @@ class InfluenceButtons:
                 # every population square, the Exiles' orbital included
                 for key, squares in game.gamestate["board"][tile].items():
                     if key.endswith("_pop") and squares:
-                        squares[0] = 0
+                        squares[:] = [0] * len(squares)
             game.gamestate["board"][tile]["player_ships"] = [e
                                                             for e in game.gamestate["board"][tile]["player_ships"]
                                                             if (player_color not in e or "mon" in e or "orb" in e)]

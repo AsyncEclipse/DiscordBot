@@ -11,7 +11,7 @@ from helpers.GamestateHelper import GamestateHelper
 @pytest.mark.render
 def test_play_new_show_press_img(tmp_path, capsys, games_dir):
     root = str(tmp_path / "games")
-    main(["new", "--factions", "swa,hiv", "--community", "--seed", "1"], root)
+    main(["new", "--factions", "exl,hiv", "--community", "--seed", "1"], root)
     game = capsys.readouterr().out.split()[0]
     main(["show", game, "1"], root)
     assert "preGameOrbital_money" in capsys.readouterr().out
@@ -33,7 +33,7 @@ def test_play_new_show_press_img(tmp_path, capsys, games_dir):
 
 def test_dummy_buttons_are_visible_and_labels_pick_the_newest_post(tmp_path, capsys, games_dir):
     root = str(tmp_path / "games")
-    main(["new", "--factions", "swa,hiv", "--community", "--seed", "1"], root)
+    main(["new", "--factions", "exl,hiv", "--community", "--seed", "1"], root)
     game = capsys.readouterr().out.split()[0]
     session = Session(game)
     sent = lambda cid, label: session.log.write({
@@ -54,7 +54,7 @@ def test_dummy_buttons_are_visible_and_labels_pick_the_newest_post(tmp_path, cap
 
 def test_stage_remove_game_missing_tile_and_dice_names(tmp_path, capsys, games_dir):
     root = str(tmp_path / "games")
-    main(["new", "--factions", "swa,hiv", "--community", "--seed", "1"], root)
+    main(["new", "--factions", "exl,hiv", "--community", "--seed", "1"], root)
     game = capsys.readouterr().out.split()[0]
     with pytest.raises(SystemExit, match="stage .* tile 999"):
         main(["stage", game, "units", "999", "blue-int"], root)

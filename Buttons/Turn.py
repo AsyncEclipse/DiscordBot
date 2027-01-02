@@ -294,6 +294,11 @@ class TurnButtons:
         game.removeFromKey("peopleToCheckWith", color)
         if p1.checkBankrupt():
             await TurnButtons.offerBankruptcyResolution(interaction, p1)
+        # A ship due back from a Black Hole is still in play.
+        if not (player["owned_tiles"] or player.get("blackHoleReturn")
+                or any(_has_ship(color, tile.get("player_ships", [])) for tile in game.gamestate["board"].values())):
+            await InfluenceButtons.offerElimination(interaction.channel, player, "you have no ships and no sectors "
+                                                    "left after combat, so you are eliminated.")
         msg = f"{player['player_name']} has marked themselves as ready for upkeep."
         if len(game.gamestate["peopleToCheckWith"]) > 0:
             msg += " Still waiting on the following factions to press the ready for upkeep button:\n"

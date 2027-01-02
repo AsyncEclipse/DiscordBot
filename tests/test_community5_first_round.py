@@ -46,12 +46,10 @@ def test_community5_factions_setup_and_first_round(games_dir, run, press):
     midas_color = colors[midas]
     swarm = FACTIONS.index("swa") + 1
     swarm_color = colors[swarm]
-    assert state["pre_game"]["tasks"] == [[str(midas), "neutral_pop"], [str(swarm), "orbital_pop"]]
+    assert state["pre_game"]["tasks"] == [[str(midas), "neutral_pop"]]
+    # the Swarm's Orbital takes only a gold cube, so it is placed without asking
+    assert not [cid for cid in buttons(channel) if cid.startswith(f"FCID{swarm_color}_preGameOrbital_")]
     press(channel, midas, find_button(channel, f"FCID{midas_color}_midasNeutralPop_money"))
-    # the Swarm's Orbital takes only a gold cube
-    assert [cid for cid in buttons(channel) if cid.startswith(f"FCID{swarm_color}_preGameOrbital_")] == [
-        f"FCID{swarm_color}_preGameOrbital_money"]
-    press(channel, swarm, find_button(channel, f"FCID{swarm_color}_preGameOrbital_money"))
     state = reload(game).gamestate
     assert state["pre_game"]["tasks"] == []
     swarm_tile = next(tile for tile in state["board"].values() if tile.get("sector") == "258")

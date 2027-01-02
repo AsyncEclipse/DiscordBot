@@ -492,8 +492,8 @@ class GamestateHelper:
         if "orb" not in ship:
             self.remove_units([target], position)
         else:
-            self.remove_pop(["orbital_pop"], position,
-                            self.get_player_from_color(self.gamestate["board"][position]["owner"]), True)
+            if tile.get("orbital_pop"):  # absent until its first cube
+                self.remove_pop(["orbital_pop"], position, self.get_player_from_color(tile["owner"]), True)
             tile.get("damage_tracker", {}).pop(ship, None)
         if owner != "ai" and tile.get("owner") != owner:
             player = self.getPlayerObjectFromColor(owner)
@@ -963,12 +963,8 @@ class GamestateHelper:
         return neutralPop, orbitalPop
 
     def is_population_gone(self, pos):
-        tile = self.gamestate["board"][pos]
-        for planet in tile:
-            if "pop" in planet:
-                if tile[planet] and tile[planet][0] != 0:
-                    return False
-        return True
+        return not any(key.endswith("_pop") and cubes and any(cubes)
+                       for key, cubes in self.gamestate["board"][pos].items())
 
     def move_unit(self, ship, origin, destination):
         """Move a ship with its damage, choosing the healthiest copy of its type."""
