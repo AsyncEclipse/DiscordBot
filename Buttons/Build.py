@@ -29,8 +29,11 @@ class BuildButtons:
     @staticmethod
     def buildLimit(player, suffix=""):
         """Units this build may still place in the current system."""
-        if suffix or player.get("passed") or player.get("pulsarBuild"):
+        if suffix or player.get("pulsarBuild"):
             return 1
+        if player.get("passed"):
+            # Mobile Monasteries' extra Starbase unit may go in another sector
+            return max(0, 1 + FactionData.starbase_react_bonus(player) - player.get("buildsThisAction", 0))
         return BuildButtons.buildsLeft(player, FactionData.action_apt(player, "build"))
 
     @staticmethod
@@ -73,6 +76,7 @@ class BuildButtons:
         if "2" not in buttonID:
             player_helper.spend_influence_on_action("build")
             player_helper.stats["buildsThisAction"] = 0
+            player_helper.stats.pop("reactNeedsStarbase", None)
             player_helper.stats.pop("armadaBuiltClasses", None)
             # a Pulsar build finished without building never cleared its one-unit limit
             player_helper.stats.pop("pulsarBuild", None)
@@ -142,7 +146,9 @@ class BuildButtons:
         ship = str(buttonID.split("_")[4])
         suffix = BuildButtons.raidSuffix(buttonID)
         buildApt = BuildButtons.buildLimit(player, suffix)
-        if len(build) >= buildApt:
+        if len(build) >= buildApt or (
+                FactionData.starbase_react_bonus(player) and ship != "Starbase"
+                and (player.get("reactNeedsStarbase") or any(not unit.endswith("-sb") for unit in build))):
             await interaction.message.edit(content=(f"You cannot build any more units. Current build is:\n"
                                                     f"{build} for {cost} materials."))
             return
@@ -230,7 +236,12 @@ class BuildButtons:
             ships.clear()  # build limit reached: only the finish button is left
         # same trades the spend step offers: science and money convert to materials
         budget = PlayerHelper.build_budget(player)
+        # a react's non-Starbase unit leaves only the Starbase-only bonus activation (see buildShip)
+        starbase_only = FactionData.starbase_react_bonus(player) and (
+            player.get("reactNeedsStarbase") or any(not unit.endswith("-sb") for unit in queued))
         for counter, ship in enumerate(ships):
+            if starbase_only and ship != "Starbase":
+                continue
             ship_short = game.getShipShortName(ship)
             if ship_short in used or BuildButtons.hiveBlocks(game, player, build_loc, [ship_short],
                                                                            build.replace("none", "").split(";")):
@@ -285,6 +296,8 @@ class BuildButtons:
         view = BuildButtons.buildBuildSpendButtonsView(game, interaction, player, ";".join(build),
                                                        cost, loc, view, str(player['materials']),
                                                        str(player['science']), str(player['money']), "0", suffix)
+        player["buildSpendOpen"] = True
+        game.update()
         await interaction.message.delete()
         await interaction.channel.send(f"Total cost: {cost}\n"
                                        f"Available resources: Materials-{player['materials']}"
@@ -346,7 +359,7 @@ class BuildButtons:
     def buildBuildSpendButtonsView(game: GamestateHelper, interaction: discord.Interaction, player,
                                    build: str, cost: str, build_loc: str, view: View,
                                    material: str, science: str, money: str, spent: str, suffix: str = ""):
-        num = min(int(cost), int(material))
+        num = min(max(0, int(cost) - int(spent)), int(material))
         buttonElements = [f"FCID{player['color']}", "spendMaterial", build, str(cost),
                           build_loc, material, science, money, spent, str(num)]
         if num > 0 and int(spent) < int(cost):
@@ -389,6 +402,15 @@ class BuildButtons:
         money = int(buttonID.split("_")[5])
         suffix = BuildButtons.raidSuffix(buttonID)
         moveCount = int(suffix.rsplit("_", 1)[1]) if suffix else 0
+        if player.get("actionFinished"):
+            await interaction.channel.send("That action has already finished. Nothing was built.")
+            return
+        if player.get("buildSpendOpen") is False:
+            await interaction.channel.send("That build spend was already finished. Nothing was built.")
+            return
+        if BuildButtons.buildLimit(player_helper.stats, suffix) < len(build):
+            await interaction.channel.send("You cannot build any more units. Nothing was built.")
+            return
         if BuildButtons.hiveBlocks(game, player, loc, build, build):
             await interaction.channel.send("Larval Hive: ships can only be built in a sector with an Orbital"
                                            " (the extra Gnats build is an Interceptor). Nothing was built.")
@@ -429,11 +451,16 @@ class BuildButtons:
         player_helper.stats["science"] = science
         player_helper.stats["materials"] = material
         player_helper.stats["money"] = money
+        if player.get("buildSpendOpen") is True:
+            player_helper.stats["buildSpendOpen"] = False
         if suffix:
             player_helper.stats["herCrossUsed"] = True
         player_helper.stats["buildsThisAction"] = player_helper.stats.get("buildsThisAction", 0) + len(build)
         if classes:
             player_helper.stats["armadaBuiltClasses"] = classes
+        # a react's non-Starbase unit leaves only the Starbase-only bonus activation, in any sector
+        player_helper.stats["reactNeedsStarbase"] = bool(
+            FactionData.starbase_react_bonus(player) and not any(u.endswith("-sb") for u in build))
         if Hive.has_queen(player) and queen in build:  # converting a ship into the Queen takes a full Build action
             player_helper.stats["buildsThisAction"] = max(FactionData.action_apt(player, "build"),
                                                            player_helper.stats["buildsThisAction"])
@@ -460,8 +487,7 @@ class BuildButtons:
                 player_helper.stats["pulsarBuild"] = False
                 game.update_player(player_helper)
         view2 = View()
-        if not player.get("passed") and not pulsar_build \
-                and BuildButtons.buildsLeft(player_helper.stats, buildApt) > 0:
+        if not pulsar_build and BuildButtons.buildLimit(player_helper.stats) > 0:
             view2.add_item(Button(label="Build Somewhere Else", style=discord.ButtonStyle.red,
                                   custom_id="startBuild2_deleteMsg"))
         if (FactionData.has(player, "regroup") and not player.get("passed")

@@ -685,10 +685,10 @@ class GamestateHelper:
 
     def displayPlayerStats(self, player):
         money = player["money"]
-        moneyIncrease = f"+{player['population_track'][player['money_pop_cubes'] - 1]}"
+        moneyIncrease = f"+{FactionData.income_track(player, 'money')[player['money_pop_cubes'] - 1]}"
         moneyIncrease2 = "Error"
         if player["money_pop_cubes"] - 2 >= 0:
-            moneyIncrease2 = f"+{player['population_track'][player['money_pop_cubes'] - 2]}"
+            moneyIncrease2 = f"+{FactionData.income_track(player, 'money')[player['money_pop_cubes'] - 2]}"
         influence_track = [30, 25, 21, 17, 13, 10, 7, 5, 3, 2, 1, 0, 0, 0, 0, 0]
         moneyDecrease = str(influence_track[player["influence_discs"]])
         moneyDecrease2 = "Error"
@@ -700,10 +700,10 @@ class GamestateHelper:
         moneyEmoji = Emoji.getEmojiByName("money")
         scienceEmoji = Emoji.getEmojiByName("science")
         materialEmoji = Emoji.getEmojiByName("material")
-        scienceIncrease = player["population_track"][player["science_pop_cubes"] - 1]
+        scienceIncrease = FactionData.income_track(player, "science")[player["science_pop_cubes"] - 1]
         scienceIncrease = f"+{scienceIncrease}"
         materials = player["materials"]
-        materialsIncrease = player["population_track"][player["material_pop_cubes"] - 1]
+        materialsIncrease = FactionData.income_track(player, "material")[player["material_pop_cubes"] - 1]
         materialsIncrease = f"+{materialsIncrease}"
         msg = "\n".join([". Your current economic situation is as follows:",
                          f"{moneyEmoji}: {money} ({moneyIncrease} - {moneyDecrease})",
@@ -1451,7 +1451,8 @@ class GamestateHelper:
                 # Kurita: a battle marker travels with its tile
                 if str(x) in bonuses:
                     bonuses[str(spare)] = bonuses.pop(str(x))
-        free = next((x for x, tile in enumerate(track) if tile in ("amb", "mixed")), None)
+        free = next((x for x, tile in enumerate(track)
+                     if tile in ("amb", "mixed") and not PlayerHelper.is_reputation_only_slot(player, x)), None)
         if free is not None:
             return free
         # Full track: return the lowest tile anywhere, refilling its slot from a mixed slot if needed

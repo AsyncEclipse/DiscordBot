@@ -39,6 +39,21 @@ def load_properties(path):
     return _properties_cache[path]
 
 
+def ship_paste_origin(snap, ship_type, offset=0, mult=1024 / 345):
+    """Top-left corner where board_tile_image pastes a ship of this type."""
+    size = int(70 * mult)
+    x, y = snap
+    if "drd" in ship_type or "cru" in ship_type:
+        x -= 30
+        y -= 30
+    if "sb" in ship_type:
+        y -= 30
+    if ship_type in ("orb", "ai"):
+        size = int(110 * mult)
+    return (int(345 / 1024 * mult * x + offset - size / 2),
+            int(345 / 1024 * mult * y + offset - size / 2))
+
+
 _resized_cache = {}
 
 class DrawHelper:
@@ -378,7 +393,6 @@ class DrawHelper:
                     if "-" not in ship:
                         continue
                     ship_type = ship.split("-")[1]  # Extract ship type
-                    size = int(70 * mult)
                     unit = ship.removesuffix("adv")
                     if unit not in damage_by_ship:
                         damage_by_ship[unit] = iter(damage for damage in ship_damage_slots(ship_tile, unit)
@@ -387,11 +401,9 @@ class DrawHelper:
                     if ship_type in ["gcds", "gcdsadv", "anc", "ancadv", "grd", "grdadv"]:
                         ship = ship_type.replace("adv", "")
                         ship_type = "ai"
-                        size = int(110 * mult)
                     if ship_type == "orb" or ship_type == "mon":
                         ship = ship_type
                         if ship_type == "orb":
-                            size = int(110 * mult)
                             if ship_tile["owner"] != 0:
                                 owner = self.getPlayerObjectFromColor(ship_tile["owner"])
                                 if all([FactionData.has(owner, "orbital_pop_ships"),
@@ -411,16 +423,7 @@ class DrawHelper:
 
                     if ship_type not in counts:
                         counts[ship_type] = 0
-                    xCordToUse = coords[0]
-                    yCordToUse = coords[1]
-                    if "drd" in ship_type or "cru" in ship_type:
-                        xCordToUse -= 30
-                        yCordToUse -= 30
-                    if "sb" in ship_type:
-                        yCordToUse -= 30
-
-                    x = int(345 / 1024 * mult * xCordToUse + counts[ship_type] - size / 2)
-                    y = int(345 / 1024 * mult * yCordToUse + counts[ship_type] - size / 2)
+                    x, y = ship_paste_origin(coords, ship_type, counts[ship_type], mult)
                     tile_image.paste(ship_image, (x, y), mask=ship_image)
                     damage_markers.extend((x + int((15 + 10 * marker) * mult), y + int(35 * mult))
                                           for marker in range(damage))
@@ -960,7 +963,7 @@ class DrawHelper:
         ]
         draw = ImageDraw.Draw(context)  
         def draw_resourceCube(context, pop_path, amount_key):
-            population_track = player["population_track"]
+            population_track = FactionData.income_track(player, amount_key.split("_")[0])
             amount_index = player[amount_key] - 1
             if 0 <= amount_index < len(population_track):
                 population_value = population_track[amount_index]
@@ -985,7 +988,7 @@ class DrawHelper:
 
         def draw_resource(context, img_path, amount_key, position):
             image = self.use_resized_image(img_path, (30, 30))
-            population_track = player["population_track"]
+            population_track = FactionData.income_track(player, amount_key.split("_")[0])
             amount_index = player[amount_key] - 1
             if 0 <= amount_index < len(population_track):
                 population_value = population_track[amount_index]
@@ -994,6 +997,8 @@ class DrawHelper:
             ind = spaces.index(population_value) + 1
             context.paste(image, (position[0] + 1330 - 106 * ind, position[1]))
 
+        if "science_population_track" in FactionData.of(player):  # drawn on its own row
+            resources = resources[:2]
         for img_path, color_path, amount_key, position in resources:
             draw_resourceCube(context, color_path, amount_key)
         for img_path, color_path, amount_key, position in resources:
@@ -1010,6 +1015,65 @@ class DrawHelper:
         #                              stroke_width=stroke_width, stroke_fill=stroke_color)
         return context
 
+    SCIENCE_ROW_EXTRA = 135  # extra player-area height for the Goblin SCIENCE row
+    PINK = (255, 192, 203, 255)
+
+    def insert_science_row(self, context, layout):
+        """Goblin: grow the canvas, shift the UPKEEP art down, and open a gap under INCOME for the SCIENCE row."""
+        extra = self.SCIENCE_ROW_EXTRA
+        grown = Image.new("RGBA", (context.width, context.height + extra), (0, 0, 0, 255))
+        grown.paste(context, (0, 0))
+        context = grown
+        # the printed bottom edge moves to the new bottom; the UPKEEP art (right of the left panel, left of the
+        # reputation track) moves with it so its drawn discs still line up
+        edge = layout.crop((0, 785, layout.width, layout.height))
+        context.paste((0, 0, 0, 255), (0, 785, context.width, 800))
+        context.paste(edge, (0, 785 + extra))
+        section = (2230, 632, 3790, 785)
+        context.paste((0, 0, 0, 255), section)
+        context.paste(layout.crop(section), (section[0], section[1] + extra))
+        return context
+
+    def draw_science_row(self, context, layout, player):
+        """Goblin SCIENCE row: INCOME's cell strip and marker layout, pink, in the gap insert_science_row opened."""
+        top = 632 + 20  # marker 20px above the cells, as on INCOME
+        context.paste(layout.crop((2370, 515, 3770, 625)), (2370, top - 5))
+        draw = ImageDraw.Draw(context)
+        digits = self.board_digits(layout)
+        marked = player["science_pop_cubes"] - 1
+        for i, value in enumerate(FactionData.income_track(player, "science")):
+            x = 3753 - 106 * (i + 1)
+            draw.rectangle([x, top, x + 100, top + 100], fill=(0, 0, 0, 255), outline=self.PINK,
+                           width=8 if i == marked else 3)
+            glyphs = [digits[c] for c in str(value)]
+            gx = x + 50 - (sum(g.width for g in glyphs) + 4 * (len(glyphs) - 1)) // 2
+            for g in glyphs:
+                context.paste(g, (gx, top + 50 - g.height // 2), mask=g)
+                gx += g.width + 4
+        board_font = "images/resources/LiberationSansNarrow-Bold.ttf"  # SIL OFL; the board art has no "S" to reuse
+        label_font = ImageFont.truetype(board_font, size=40)
+        draw.text((2355, top + 40), "SCIENCE", fill=self.PINK, font=label_font, anchor="rs")
+        draw.line([(2235, top + 50), (2355, top + 50)], fill=self.PINK, width=2)
+        icon = self.use_resized_image("images/resources/components/resourcesymbols/science.png", (30, 30))
+        context.paste(icon, (3753 - 106 * (marked + 1) + 20, top - 20), mask=icon)
+
+    @staticmethod
+    def board_digits(layout):
+        """Digits cut from the printed INCOME numbers (7 from UPKEEP; 9 is the 6 turned), so the SCIENCE row
+        matches the board's lettering."""
+        def cut(box):
+            glyph = layout.crop(box).convert("RGBA")
+            whiteness = Image.eval(glyph.convert("L"), lambda v: max(0, min(255, (v - 110) * 3)))
+            white = Image.new("RGBA", glyph.size, (255, 255, 255, 255))
+            white.putalpha(whiteness)
+            return white.crop(whiteness.getbbox())
+        # INCOME cells 0, 2, 3, 4, 6, 8, and the 1 and 5 of "15"
+        cells = {"0": (2412, 545, 2432, 595), "2": (2518, 545, 2537, 595), "3": (2624, 545, 2643, 595),
+                 "4": (2728, 545, 2750, 595), "6": (2836, 545, 2855, 595), "8": (2945, 545, 2965, 595),
+                 "1": (3251, 545, 3264, 595), "5": (3272, 545, 3291, 595), "7": (3053, 695, 3075, 745)}
+        digits = {c: cut(box) for c, box in cells.items()}
+        digits["9"] = digits["6"].rotate(180)
+        return digits
 
     def display_upkeep_track_reference(self, player):
         context = Image.new("RGBA", (1890, 145), (0, 0, 0, 0))
@@ -1154,6 +1218,9 @@ class DrawHelper:
         layout_path = f"images/resources/components/layouts/player_layout.png"
         layout_image = self.use_image(layout_path)
         context.paste(layout_image, (0,0))
+        has_science_row = "science_population_track" in FactionData.of(player)
+        if has_science_row:
+            context = self.insert_science_row(context, layout_image)
         referenceX = 140
         border = 5
         pop_path = f"images/resources/components/all_boards/popcube_{player['color']}.png"
@@ -1318,7 +1385,9 @@ class DrawHelper:
             process_tech(player["grid_tech"], "grid", sizeOfTech+30)
             process_tech(player["military_tech"], "military", 20)
         context3 = self.display_upkeep_track_reference(player)
-        context.paste(context3, (2130, 643), mask=context3)
+        context.paste(context3, (2130, 643 + self.SCIENCE_ROW_EXTRA * has_science_row), mask=context3)
+        if has_science_row:
+            self.draw_science_row(context, layout_image, player)
         context2 = self.display_cube_track_reference(player)
         context.paste(context2, (2438, 500),mask=context2)
 
@@ -1481,6 +1550,12 @@ class DrawHelper:
                 # the Queen is not a Starbase: wipe the cost circle and the word STARBASE, the class art says Queen
                 ship_blueprint = ship_blueprint.copy()
                 ship_blueprint.paste((0, 0, 0, 0), (0, 0, 172, 38))
+            if ship == "sb" and player.get("base_starbase_range"):
+                # a printed Move (Mobile Monasteries): swap the template's crossed-out drive icon for the Cruiser's
+                ship_blueprint = ship_blueprint.copy()
+                drive_box = (112, 40, 190, 76)
+                ship_blueprint.paste(self.use_image(ship_blueprint_path.replace("starbase", "cruiser")).crop(drive_box),
+                                     drive_box[:2])
             context.paste(ship_blueprint, (2250 + 550 * slot+mod, 70))
             counter = slot
             shipMod = PlayerShip(player, shipFullName)
@@ -1783,7 +1858,8 @@ class DrawHelper:
         def create_player_area():
             pCount = len(self.gamestate["players"])
             pLength = 850
-            player_area_length = pCount * pLength
+            player_area_length = pCount * pLength + self.SCIENCE_ROW_EXTRA * sum(
+                "science_population_track" in FactionData.of(p) for p in self.gamestate["players"].values())
             # if pCount > 6:
             #     player_area_length = 2250
             width = 5420 #if (pCount != 2 and pCount != 4) else 2980
@@ -1804,7 +1880,7 @@ class DrawHelper:
                 #     text_drawable_image.text((x, y), username, color, font=font,
                 #                              stroke_width=stroke_width, stroke_fill=stroke_color)
                 context2.paste(player_image, (x, y), mask=player_image)
-                y +=pLength
+                y += pLength + player_image.height - 800  # taller (Goblin) areas push the next one down
                 #count += 1
                 # if count % 2 == 0 and pCount == 4:
                 #     x = 100
@@ -1900,7 +1976,9 @@ class DrawHelper:
     async def show_stats(self):
         def create_player_area():
             pCount = len(self.gamestate["players"])
-            player_area_length = 1500 if pCount > 3 else 750
+            row_extra = self.SCIENCE_ROW_EXTRA * any("science_population_track" in FactionData.of(p)
+                                                     for p in self.gamestate["players"].values())
+            player_area_length = (1500 if pCount > 3 else 750) + row_extra * (2 if pCount > 3 else 1)
             width = 4420 if (pCount != 2 and pCount != 4) else 2980
             context2 = Image.new("RGBA", (width, player_area_length), (0, 0, 0, 255))
             x, y, count = 100, 50, 0
@@ -1922,10 +2000,10 @@ class DrawHelper:
                 count += 1
                 if count % 2 == 0 and pCount == 4:
                     x = 100
-                    y += 700
+                    y += 700 + row_extra
                 elif count % 3 == 0 and pCount != 4:
                     x = 100
-                    y += 700
+                    y += 700 + row_extra
                 else:
                     x += 1440
             return context2

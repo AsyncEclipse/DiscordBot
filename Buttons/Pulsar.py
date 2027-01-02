@@ -45,6 +45,8 @@ class PulsarButtons:
             game.update_player(player_helper)
             await BuildButtons.startBuild(game, player, interaction, "startBuild2", player_helper)
         if action == "upgrade":
+            player_helper.stats["pulsarUpgrade"] = True
+            game.update_player(player_helper)
             await UpgradeButtons.startUpgrade(game, player, interaction, False, "dummy","dum")
         if action == "move":
             # A free move from a discovery tile is not a Move action, so Raid does not add a build.

@@ -354,11 +354,12 @@ def faction_references(community_factions=True):
                          "- Start with Fusion Drive in the Nano Tech track.",
                          "- **Nine Lives:** You may flip a Colony Ship to make an attacker reroll a Damage dice.",
                          "- **Pounce:** +1 to Hit in the first engagement round (not the Missile round) if you shoot first.",
-                         "- **Solitary Hunter:** +1 Initiative and +1 to Hit if there is only 1 Hegemony ship in the battle"
+                         "- **Solitary Hunter:** +1 to Hit if there is only 1 Hegemony ship in the battle"
                          " (attacking or defending).",
                          "- **Pride:** +2 Bonus VPs if you control the Centre at the end of the game.",
+                         "- **Reduced Initiative:** Interceptors, Cruisers and Starbases have 1 less initiative.",
                          "- Start with 2 Materials / 3 Science / 3 Money, 3 Colony Ships,"
-                         " standard ships and standard trade (3:1). Four reputation slots.",
+                         " standard ships otherwise and standard trade (3:1). Four reputation slots.",
                          "- Home system The Cattery (#276)."])
     send_community_sheet(message, "hegemony_board.png")
 
@@ -448,5 +449,36 @@ def faction_references(community_factions=True):
                          "- The board prints home sector 227 (LV-426); the bot uses the free sector 239"
                          " (227 is the Terran Republic home)."])
     send_community_sheet(message, "hive_board.png")
+    message = "\n".join(["# Goblin Confederacy",
+                         FactionData.starting_sector_line("gob", sectors),
+                         "- Start with Gauss Shield in the Grid Tech track and Nanorobots in the Nano Tech track.",
+                         "- **Buy 1 Get 1 Free:** When you research, you may select a second tech in a different tray"
+                         " up to the same cost (after discounts) for free.",
+                         "- **Halve Science** (round up) from Discovery Tiles or Artifact Keys.",
+                         "- **Goblin Weapons:** Non-Rift weapons do +1 Damage on a 6 and cost the Goblins 1 Damage"
+                         " on a Blank (a 1).",
+                         "- **Fragile:** Each Damage Dice which hits does +1 Damage vs Goblins.",
+                         "- **Pest:** Goblins may NOT take Minor Alliances (Minor Species).",
+                         "- **Move:** 3 activations. **Science production wheel:** 16/14/12/11/9/8/7/6/5/4/3/2/0.",
+                         "- Ships cost 1 less (2/4/7/2); Interceptors and Starbases have 1 less Initiative."
+                         " Research Discounts are 1 less.",
+                         "- Trade 3:1, but 6:1 to Science.",
+                         "- Start with 3 Materials / 2 Science / 3 Money, 3 Colony Ships and four reputation"
+                         " slots (the last is reputation-only).",
+                         "- Home system Maglubiyet (#249)."])
+    send_community_sheet(message, "goblin_board.png")
+    message = "\n".join(["# The Sentinels",
+                         FactionData.starting_sector_line("sent", sectors),
+                         "- Start with a Starbase instead of an Interceptor,"
+                         " and with Starbase in the Military Tech track.",
+                         "- **Mobile Monasteries:** Your Starbases have a Move of 1, but may only move between sectors"
+                         " you control. All Reacts (Move, Build and Upgrade) get 1 bonus activation useable only on"
+                         " Starbases.",
+                         "- **Favour of the Fates:** In battles, you may reroll 1 Damage Die per Round (Missile and"
+                         " Engagement Rounds), including hits, misses and Rift dice.",
+                         "- Start with 3 Materials / 3 Science / 3 Money, 3 Colony Ships, standard ships and standard"
+                         " trade (3:1). Five reputation slots: 1 ambassador-only, 4 mixed.",
+                         "- Home system Galedon (#219)."])
+    send_community_sheet(message, "sentinels_board.png")
 
     return references

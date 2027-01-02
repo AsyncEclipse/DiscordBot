@@ -1,14 +1,15 @@
 """Community home tiles must keep every unit and pop cube on the printed tile.
 
-sectors.json anchors an icon by its centre and DrawHelper pastes it at
-snap - size / 2, so a wrong anchor shows up as an icon sliced by the tile edge,
-two units drawn over each other, or a unit parked on a printed resource square
-or on the sector number. Checked with the union of every player colour, so a
-layout cannot be right for one colour and wrong for another.
+sectors.json anchors feed DrawHelper's ship_paste_origin, so a wrong anchor shows
+up as an icon sliced by the tile edge, two units drawn over each other, or a
+unit parked on a printed resource square, the influence disc or the sector
+number. Checked with the union of every player colour, so a layout cannot be
+right for one colour and wrong for another.
 
 The orbital is not covered in general: its ring is larger than the free space on
 several tiles and its anchors are still being tuned. The Dread Armada home tile
-is checked on its own so its centred orbital cannot drift back to the edge.
+and the two newest homes are checked on their own so their orbitals cannot drift
+onto the edge or the printed squares.
 """
 import json
 
@@ -17,10 +18,10 @@ import pytest
 from PIL import Image, ImageFilter, ImageFont
 
 from helpers import FactionData
+from helpers.DrawHelper import ship_paste_origin
 from helpers.ImageCache import ImageCacheHelper
 
 MULT = 1024 / 345
-UNIT = int(70 * MULT)
 CUBE = int(18 * MULT)
 COLOURS = ["blue", "red", "green", "yellow", "purple", "white", "pink", "brown", "teal"]
 UNITS = ("int", "cru", "drd", "sb", "mon")
@@ -46,6 +47,10 @@ def unit_alpha(kind):
     return mask
 
 
+def orbital_alpha():
+    return np.array(_image("orb.png").getchannel("A")) > 40
+
+
 def place(shape, alpha, left, top):
     cell = np.zeros(shape, bool)
     ys, xs = np.nonzero(alpha)
@@ -53,6 +58,25 @@ def place(shape, alpha, left, top):
     inside = (tx >= 0) & (ty >= 0) & (tx < shape[1]) & (ty < shape[0])
     cell[ty[inside], tx[inside]] = True
     return cell
+
+
+def unit_cell(tile, kind, shape):
+    left, top = ship_paste_origin(tile[f"{kind}_snap"], kind)
+    return place(shape, unit_alpha(kind), left, top)
+
+
+def orbital_cell(tile, shape):
+    left, top = ship_paste_origin(tile["orb_snap"], "orb")
+    return place(shape, orbital_alpha(), left, top)
+
+
+def disc_mask(shape):
+    mask = None
+    for colour in COLOURS:
+        cell = place(shape, np.array(_image(f"influence_disc_{colour}.png").getchannel("A")) > 40,
+                     int(153 * MULT), int(130 * MULT))
+        mask = cell if mask is None else (mask | cell)
+    return mask
 
 
 def place_box(shape, x0, y0, x1, y1):
@@ -92,11 +116,10 @@ def test_units_keep_their_space_on_the_home_tile(faction):
     sector_id = FactionData.FACTIONS[faction]["home_planet"]
     tile, printed = home(sector_id)
     shape = printed.shape
-    cells = {kind: place(shape, unit_alpha(kind), tile[f"{kind}_snap"][0] - UNIT // 2,
-                         tile[f"{kind}_snap"][1] - UNIT // 2)
-             for kind in UNITS}
+    cells = {kind: unit_cell(tile, kind, shape) for kind in UNITS}
     squares = square_boxes(tile, shape)
     number = number_box(tile, shape)
+    disc = disc_mask(shape)
     if tile.get("number_snap"):
         # neighbouring hexes overlap the art's rim, so keep the number 40px inside it
         inner = np.array(Image.fromarray(printed.astype("uint8") * 255).filter(ImageFilter.MinFilter(81))) > 0
@@ -111,6 +134,8 @@ def test_units_keep_their_space_on_the_home_tile(faction):
             assert covered == 0, f"{sector_id}: {kind} sits on {key} ({covered}px)"
         covered = int((cell & number).sum())
         assert covered == 0, f"{sector_id}: {kind} covers the sector number ({covered}px)"
+        covered = int((cell & disc).sum())
+        assert covered == 0, f"{sector_id}: {kind} covers the influence disc ({covered}px)"
 
     kinds = list(cells)
     for i in range(len(kinds)):
@@ -121,18 +146,33 @@ def test_units_keep_their_space_on_the_home_tile(faction):
 
 def test_dread_orbital_is_centred_and_clear():
     tile, printed = home("237")
-    orb = np.array(_image("orb.png").getchannel("A")) > 40
+    orb = orbital_cell(tile, printed.shape)
     snap = tile["orb_snap"]
-    cell = place(printed.shape, orb, snap[0] - orb.shape[1] // 2, snap[1] - orb.shape[0] // 2)
-    assert int((cell & ~printed).sum()) == 0, "the orbital runs off the tile"
+    assert int((orb & ~printed).sum()) == 0, "the orbital runs off the tile"
     for key, square in square_boxes(tile, printed.shape).items():
-        assert int((cell & square).sum()) == 0, f"the orbital sits on {key}"
-    assert int((cell & number_box(tile, printed.shape)).sum()) == 0
+        assert int((orb & square).sum()) == 0, f"the orbital sits on {key}"
+    assert int((orb & number_box(tile, printed.shape)).sum()) == 0
     for kind in UNITS:
-        unit = place(printed.shape, unit_alpha(kind), tile[f"{kind}_snap"][0] - UNIT // 2,
-                     tile[f"{kind}_snap"][1] - UNIT // 2)
-        assert int((cell & unit).sum()) == 0, f"the orbital overlaps the {kind} slot"
+        unit = unit_cell(tile, kind, printed.shape)
+        assert int((orb & unit).sum()) == 0, f"the orbital overlaps the {kind} slot"
     assert abs(snap[0] - 512) < 64 and abs(snap[1] - 445) < 64, "the orbital drifted off centre"
+
+
+@pytest.mark.parametrize("faction", ["gob", "sent"])
+def test_new_home_orbitals_keep_their_space(faction):
+    sector_id = FactionData.FACTIONS[faction]["home_planet"]
+    tile, printed = home(sector_id)
+    shape = printed.shape
+    orb = orbital_cell(tile, shape)
+    assert int((orb & ~printed).sum()) == 0, f"{sector_id}: the orbital runs off the tile"
+    for key, square in square_boxes(tile, shape).items():
+        covered = int((orb & square).sum())
+        assert covered == 0, f"{sector_id}: the orbital sits on {key} ({covered}px)"
+    assert int((orb & number_box(tile, shape)).sum()) == 0, f"{sector_id}: the orbital covers the number"
+    assert int((orb & disc_mask(shape)).sum()) == 0, f"{sector_id}: the orbital covers the influence disc"
+    for kind in UNITS:
+        unit = unit_cell(tile, kind, shape)
+        assert int((orb & unit).sum()) == 0, f"{sector_id}: the orbital overlaps the {kind} slot"
 
 
 @pytest.mark.parametrize("faction", COMMUNITY)

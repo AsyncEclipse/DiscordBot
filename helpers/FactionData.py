@@ -29,8 +29,13 @@ def has(player, ability):
 
 
 def mobile_starbase(player):
-    """The faction's Starbase has a drive and moves (the Harvester, the Hive Queen)."""
-    return has(player, "harvester") or has(player, "queen")
+    """The faction's Starbase has a drive or can move (the Harvester, the Hive Queen, Mobile Monasteries)."""
+    return has(player, "harvester") or has(player, "queen") or has(player, "mobile_monasteries")
+
+
+def starbase_react_bonus(player):
+    """Mobile Monasteries: a react (Move, Build or Upgrade) gets one extra activation for Starbases only."""
+    return int(bool(player.get("passed")) and has(player, "mobile_monasteries"))
 
 
 TECH_TRACK = [-8, -6, -4, -3, -2, -1, 0, 0]
@@ -111,6 +116,16 @@ def orbital_cube_types(player):
     return ["money"] if has(player, "larval_hive") else ["money", "science"]
 
 
+def science_trade_value(player):
+    """Resources paid per Science: Goblins buy at 6:1; Spiral's science_trade_value is its selling rate."""
+    return of(player).get("science_buy_value", player["trade_value"])
+
+
+def discovery_science(player, amount):
+    """Science from Discovery Tiles and Artifact Keys; the Goblins halve it, rounding up."""
+    return -(-amount // 2) if has(player, "halve_discovery_science") else amount
+
+
 def action_apt(player, action, default=None):
     """The activations this action has, including a paid Midas Touch activation.
 
@@ -144,3 +159,11 @@ def starting_sector_line(faction_key, sectors):
             if count:
                 planets.append(f"{count} {icon} {prefix}{label}")
     return "- Starting sector planets: " + ", ".join(planets)
+
+
+def income_track(player, resource):
+    """The income wheel for a resource: Goblins have their own science wheel; old saves predate it."""
+    row = of(player)
+    if resource == "science":
+        return row.get("science_population_track", row["population_track"])
+    return row["population_track"]

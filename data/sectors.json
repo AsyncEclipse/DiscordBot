@@ -6252,10 +6252,7 @@
       370,
       340
     ],
-    "drd_snap": [
-      715,
-      635
-    ],
+    "drd_snap": [715, 615],
     "sb_snap": [
       320,
       620
@@ -6339,14 +6336,8 @@
       390,
       260
     ],
-    "drd_snap": [
-      626,
-      578
-    ],
-    "sb_snap": [
-      300,
-      620
-    ],
+    "drd_snap": [626, 618],
+    "sb_snap": [320, 620],
     "mon_snap": [
       665,
       350
@@ -6428,8 +6419,8 @@
     "neutraladv1_snap": [],
     "neutraladv2_snap": [],
     "int_snap": [420, 132],
-    "cru_snap": [844, 516],
-    "drd_snap": [380, 788],
+    "cru_snap": [844, 496],
+    "drd_snap": [420, 788],
     "sb_snap": [268, 590],
     "mon_snap": [592, 724],
     "orb_snap": [
@@ -6588,10 +6579,7 @@
       730,
       270
     ],
-    "drd_snap": [
-      750,
-      565
-    ],
+    "drd_snap": [730, 565],
     "sb_snap": [
       300,
       650
@@ -6674,14 +6662,8 @@
       300,
       330
     ],
-    "drd_snap": [
-      700,
-      650
-    ],
-    "sb_snap": [
-      320,
-      585
-    ],
+    "drd_snap": [740, 655],
+    "sb_snap": [300, 585],
     "mon_snap": [
       629,
       430
@@ -6762,14 +6744,8 @@
     "neutraladv_pop": [],
     "neutraladv1_snap": [],
     "neutraladv2_snap": [],
-    "int_snap": [
-      372,
-      103
-    ],
-    "cru_snap": [
-      707,
-      151
-    ],
+    "int_snap": [392, 103],
+    "cru_snap": [727, 151],
     "drd_snap": [
       151,
       415
@@ -6857,10 +6833,7 @@
       310,
       420
     ],
-    "drd_snap": [
-      547,
-      651
-    ],
+    "drd_snap": [567, 651],
     "sb_snap": [
       299,
       651
@@ -6948,10 +6921,7 @@
       220,
       430
     ],
-    "drd_snap": [
-      660,
-      725
-    ],
+    "drd_snap": [660, 765],
     "sb_snap": [
       500,
       200
@@ -7013,7 +6983,7 @@
     "neutraladv1_snap": [],
     "neutraladv2_snap": [],
     "int_snap": [200, 560],
-    "cru_snap": [320, 430],
+    "cru_snap": [340, 430],
     "drd_snap": [675, 255],
     "sb_snap": [390, 690],
     "mon_snap": [173, 330],
@@ -7059,8 +7029,8 @@
     "neutraladv1_snap": [],
     "neutraladv2_snap": [],
     "int_snap": [780, 610],
-    "cru_snap": [290, 420],
-    "drd_snap": [660, 230],
+    "cru_snap": [310, 420],
+    "drd_snap": [680, 230],
     "sb_snap": [340, 620],
     "mon_snap": [452, 236],
     "orb_snap": [150, 650],
@@ -7106,7 +7076,7 @@
     "neutraladv2_snap": [],
     "int_snap": [250, 310],
     "cru_snap": [415, 158],
-    "drd_snap": [700, 600],
+    "drd_snap": [760, 600],
     "sb_snap": [480, 735],
     "mon_snap": [629, 389],
     "orb_snap": [180, 700],
@@ -7151,7 +7121,7 @@
     "neutraladv1_snap": [606, 693],
     "neutraladv2_snap": [],
     "int_snap": [230, 470],
-    "cru_snap": [740, 610],
+    "cru_snap": [740, 650],
     "drd_snap": [330, 270],
     "sb_snap": [350, 700],
     "mon_snap": [629, 434],
@@ -7199,7 +7169,7 @@
     "int_snap": [700, 100],
     "cru_snap": [640, 560],
     "drd_snap": [311, 620],
-    "sb_snap": [263, 223],
+    "sb_snap": [263, 263],
     "mon_snap": [512, 730],
     "orb_snap": [130, 730],
     "ai_snap": [512, 300],
@@ -7245,8 +7215,8 @@
     "neutraladv2_snap": [],
     "int_snap": [420, 140],
     "cru_snap": [650, 250],
-    "drd_snap": [250, 670],
-    "sb_snap": [560, 710],
+    "drd_snap": [270, 690],
+    "sb_snap": [560, 750],
     "mon_snap": [300, 430],
     "orb_snap": [512, 400],
     "ai_snap": [512, 449],
@@ -7292,9 +7262,9 @@
     "neutraladv2_snap": [],
     "int_snap": [440, 110],
     "cru_snap": [720, 300],
-    "drd_snap": [470, 510],
-    "sb_snap": [210, 580],
-    "mon_snap": [180, 340],
+    "drd_snap": [490, 600],
+    "sb_snap": [190, 600],
+    "mon_snap": [180, 320],
     "orb_snap": [150, 430],
     "ai_snap": [512, 440],
     "wormholes": [0, 1, 3, 4],
@@ -7337,10 +7307,10 @@
     "neutraladv_pop": [],
     "neutraladv1_snap": [],
     "neutraladv2_snap": [],
-    "int_snap": [216, 388],
-    "cru_snap": [432, 724],
+    "int_snap": [136, 388],
+    "cru_snap": [452, 744],
     "drd_snap": [720, 628],
-    "sb_snap": [360, 304],
+    "sb_snap": [300, 324],
     "mon_snap": [324, 532],
     "orb_snap": [650, 245],
     "ai_snap": [511, 438],
@@ -7353,5 +7323,138 @@
     "warp": 0,
     "type": "home",
     "number_snap": [765, 395]
+  },
+  "249": {
+    "owner": 0,
+    "name": "Maglubiyet",
+    "ring": 2,
+    "disctile": 0,
+    "player_ships": [],
+    "money_pop": [1],
+    "money1_snap": [314, 267],
+    "money2_snap": [],
+    "moneyadv_pop": [],
+    "moneyadv1_snap": [],
+    "moneyadv2_snap": [],
+    "science_pop": [1],
+    "science1_snap": [285, 175],
+    "science2_snap": [],
+    "scienceadv_pop": [],
+    "scienceadv1_snap": [],
+    "scienceadv2_snap": [],
+    "material_pop": [1],
+    "material1_snap": [472, 724],
+    "material2_snap": [],
+    "materialadv_pop": [],
+    "materialadv1_snap": [],
+    "materialadv2_snap": [],
+    "neutral_pop": [],
+    "neutral1_snap": [],
+    "neutral2_snap": [],
+    "neutraladv_pop": [0],
+    "neutraladv1_snap": [472, 616],
+    "neutraladv2_snap": [],
+    "int_snap": [740, 760],
+    "cru_snap": [620, 80],
+    "drd_snap": [200, 440],
+    "sb_snap": [660, 500],
+    "mon_snap": [380, 380],
+    "orb_snap": [240, 660],
+    "ai_snap": [512, 300],
+    "number_snap": [710, 280],
+    "wormholes": [0, 1, 3, 4],
+    "vp": 3,
+    "artifact": 1,
+    "ancient": 0,
+    "guardian": 0,
+    "gcds": 0,
+    "warp": 0,
+    "type": "home"
+  },
+  "219": {
+    "owner": 0,
+    "name": "Galedon",
+    "ring": 2,
+    "disctile": 0,
+    "player_ships": [],
+    "money_pop": [
+      1
+    ],
+    "money1_snap": [
+      323,
+      680
+    ],
+    "money2_snap": [],
+    "moneyadv_pop": [],
+    "moneyadv1_snap": [],
+    "moneyadv2_snap": [],
+    "science_pop": [
+      1
+    ],
+    "science1_snap": [
+      345,
+      356
+    ],
+    "science2_snap": [],
+    "scienceadv_pop": [
+      0
+    ],
+    "scienceadv1_snap": [
+      246,
+      361
+    ],
+    "scienceadv2_snap": [],
+    "material_pop": [],
+    "material1_snap": [],
+    "material2_snap": [],
+    "materialadv_pop": [
+      0
+    ],
+    "materialadv1_snap": [
+      731,
+      583
+    ],
+    "materialadv2_snap": [],
+    "neutral_pop": [],
+    "neutral1_snap": [],
+    "neutral2_snap": [],
+    "neutraladv_pop": [],
+    "neutraladv1_snap": [],
+    "neutraladv2_snap": [],
+    "int_snap": [
+      700,
+      170
+    ],
+    "cru_snap": [220, 200],
+    "drd_snap": [
+      520,
+      720
+    ],
+    "sb_snap": [
+      500,
+      200
+    ],
+    "mon_snap": [
+      720,
+      380
+    ],
+    "orb_snap": [320, 520],
+    "ai_snap": [
+      518,
+      453
+    ],
+    "wormholes": [
+      0,
+      1,
+      3,
+      4
+    ],
+    "vp": 3,
+    "artifact": 1,
+    "ancient": 0,
+    "guardian": 0,
+    "gcds": 0,
+    "warp": 0,
+    "type": "home"
   }
 }

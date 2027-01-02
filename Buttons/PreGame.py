@@ -107,7 +107,7 @@ class PreGameButtons:
                 else:
                     continue
                 if not offered:
-                    # this faction cannot do this action after all, so the game does not wait for it
+                    # already done or not possible for this faction, so the game does not wait for it
                     game.gamestate["pre_game"]["tasks"].remove([str(player_id), task])
                     game.update()
         except Exception:
@@ -168,6 +168,12 @@ class PreGameButtons:
         options = [pop for pop in FactionData.orbital_cube_types(player)
                    if player["colony_ships"] > 0 and player[f"{pop}_pop_cubes"] > 0]
         if not options:
+            return False
+        if len(options) == 1:
+            # nothing to choose (the Swarm's Orbitals take only gold), so the task is already done
+            game.add_pop_specific("orbital", options[0], 0, tile, game.get_player_from_color(player["color"]))
+            await interaction.channel.send(f"{player['player_name']} placed a {options[0]} population cube on the"
+                                           f" Orbital in tile {tile}.")
             return False
         view = View()
         for pop in options:

@@ -256,7 +256,9 @@ class PlayerCommands(commands.GroupCog, name="player"):
         game = GamestateHelper(interaction.channel)
         player = game.get_player(interaction.user.id,interaction)
         await interaction.response.defer(thinking=False)
-        await UpgradeButtons.startUpgrade(game, player, interaction, False, "dummy","dum")
+        # Mobile Monasteries: a react also gets the Starbase-only bonus activation, as on the button path
+        await UpgradeButtons.startUpgrade(game, player, interaction, False, "dummy",
+                                          str(1 + FactionData.starbase_react_bonus(player)), is_new_action=True)
 
     @app_commands.command(name="ship_parts", description="Show or change your ship parts for free")
     @app_commands.choices(ship=ship_choices)
@@ -356,6 +358,9 @@ class PlayerCommands(commands.GroupCog, name="player"):
         game = GamestateHelper(interaction.channel)
         player = game.get_player(interaction.user.id,interaction)
         await interaction.response.defer(thinking=False)
+        player.pop("actionFinished", None)
+        player["pulsarMove"] = True
+        game.update()
         await MoveButtons.startMove(game, player, interaction, "startMove_8", False)
 
     @app_commands.command(name="break_relations")

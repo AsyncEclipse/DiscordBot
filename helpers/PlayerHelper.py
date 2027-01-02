@@ -45,9 +45,11 @@ class PlayerHelper:
     def has_reputation_slot_for_relation(player):
         """A relation takes the first free ambassador slot, or replaces the lowest reputation tile."""
         for index, tile in enumerate(player["reputation_track"]):
+            if PlayerHelper.is_reputation_only_slot(player, index):
+                continue
             if isinstance(tile, str) and tile in ("amb", "mixed"):
                 return True
-            if isinstance(tile, int) and not PlayerHelper.is_reputation_only_slot(player, index):
+            if isinstance(tile, int):
                 return True
         return False
 
@@ -293,17 +295,17 @@ class PlayerHelper:
             return self.stats["colony_ships"]
 
     def materials_income(self):
-        track = self.stats["population_track"]
+        track = FactionData.income_track(self.stats, "material")
         cubes = self.stats["material_pop_cubes"]
         return track[cubes - 1]
 
     def science_income(self):
-        track = self.stats["population_track"]
+        track = FactionData.income_track(self.stats, "science")
         cubes = self.stats["science_pop_cubes"]
         return track[cubes - 1]
 
     def money_income(self):
-        track = self.stats["population_track"]
+        track = FactionData.income_track(self.stats, "money")
         cubes = self.stats["money_pop_cubes"]
         return track[cubes - 1]
 

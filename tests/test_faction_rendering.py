@@ -188,7 +188,7 @@ def test_faction_rendering(start_game, monkeypatch, faction):
 
     drawing = DrawHelper(game.gamestate)
     image = drawing.player_area(player)
-    assert image.size == (5000, 800)
+    assert image.size == (5000, 800 + (DrawHelper.SCIENCE_ROW_EXTRA if faction == "gob" else 0))
     player_labels = list(labels)
     home = drawing.board_tile_image("201")
     assert home.size == (1024, 890)
@@ -231,6 +231,10 @@ def test_faction_rendering(start_game, monkeypatch, faction):
         assert [path for path in loaded if "/technology/" in path] == [
             "images/resources/components/technology/nano/tech_nano_robots.png",
             "images/resources/components/technology/rare/tech_absorption_shield.png"]
+    if faction == "sent":
+        starbase_icon = (4061 + 112, 110, 4061 + 150, 146)  # drawn from the Cruiser's drive icon
+        cruiser_icon = (2800 + 112, 110, 2800 + 150, 146)
+        assert image.crop(starbase_icon).tobytes() == image.crop(cruiser_icon).tobytes()
     if faction == "heg":
         game.gamestate["board"]["000"]["owner"] = player["color"]
         drawing.player_area(player)

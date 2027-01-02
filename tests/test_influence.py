@@ -1,7 +1,7 @@
 import pytest
 
 from Buttons.Influence import InfluenceButtons
-from tests.fakes import FakeInteraction, buttons, reload
+from tests.fakes import FakeInteraction, board_tile, buttons, player_stats, reload
 
 
 @pytest.mark.parametrize("faction, initial_ships, refreshed", [
@@ -68,3 +68,37 @@ def test_placing_from_the_track_does_not_allow_a_free_removal_afterwards(start_g
 
     assert game.gamestate["board"]["201"]["owner"] == "blue"
     assert game.gamestate["board"]["102"]["owner"] == "blue"
+
+
+@pytest.mark.parametrize("warp", [0, 1], ids=["wormhole", "warp"])
+@pytest.mark.parametrize("ships, techs, expected", [
+    (["blue-int", "blue-drd"], [], True),
+    (["blue-int", "blue-drd", "ai-anc"], [], False),
+    (["blue-int", "blue-drd", "ai-grd"], [], False),
+    (["blue-int", "blue-drd", "red-int"], [], False),
+    (["ai-anc"], ["clo"], False),
+])
+def test_outnumbered_opponents_still_block_influence(make_game, warp, ships, techs, expected):
+    player = player_stats("hyd", grid_tech=techs)
+    sides = dict(orientation=0, wormholes=[0, 1, 2, 3, 4, 5], warp=warp)
+    game = make_game({
+        "players": {"1": player, "2": player_stats("hyd", color="red")},
+        "board": {
+            "000": board_tile(owner="blue", **sides)["101"],
+            # the warp target is not a neighbour, so only the portal reaches it
+            ("301" if warp else "101"): board_tile(ships, **sides)["101"],
+        },
+    })
+
+    assert bool(InfluenceButtons.getTilesToInfluence(game, player)) is expected
+
+
+@pytest.mark.parametrize("opponent", ["ai-anc", "red-int"])
+def test_an_isolated_fleet_cannot_influence_the_sector_it_contests(make_game, opponent):
+    player = player_stats("hyd")
+    game = make_game({
+        "players": {"1": player, "2": player_stats("hyd", color="red")},
+        "board": board_tile(["blue-int", "blue-drd", opponent], orientation=0, wormholes=[]),
+    })
+
+    assert InfluenceButtons.getTilesToInfluence(game, player) == []

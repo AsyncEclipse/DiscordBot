@@ -33,8 +33,8 @@ def test_hegemony_faction_stats_match_printed_card():
 
 def test_hegemony_blueprints_are_the_standard_ships():
     heg = FACTIONS["heg"]
-    # The card prints "Standard Ships"; the board's interceptor shows a Hull where the
-    # standard blueprint has its Ion Cannon, so the card's text wins.
+    # playtest balance: 1 less initiative than the printed standard ships (Dreadnought is already 0)
+    assert [heg[f"base_{ship}_speed"] for ship in ("interceptor", "cruiser", "dread", "starbase")] == [1, 0, 0, 3]
     assert heg["interceptor_parts"] == ["ioc", "nus", "nud", "empty"]
     assert heg["cruiser_parts"] == ["elc", "ioc", "empty", "nus", "hul", "nud"]
     assert heg["dread_parts"] == ["elc", "ioc", "ioc", "empty", "nus", "hul", "hul", "nud"]

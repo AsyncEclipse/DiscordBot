@@ -50,7 +50,7 @@ def test_all_starting_technologies_and_blueprint_parts_exist():
 def test_standard_community_ship_stats():
     expected = {"interceptor": (0, 1, 1, 0, 3, 3), "cruiser": (1, 1, 1, 1, 2, 5),
                 "dread": (2, 0, 1, 1, 1, 8), "starbase": (2, 2, 0, 1, 4, 3)}
-    for faction in ("cog", "mid", "heg"):
+    for faction in ("cog", "mid"):
         for ship, stats in expected.items():
             model = PlayerShip(player_stats(faction), ship)
             assert (model.hull, model.energy, model.range, model.computer,

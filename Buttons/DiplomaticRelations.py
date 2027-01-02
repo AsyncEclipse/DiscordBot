@@ -25,6 +25,9 @@ class DiplomaticRelationsButtons:
 
     @staticmethod
     async def startMinorRelations(game: GamestateHelper, player, interaction: discord.Interaction):
+        if FactionData.has(player, "pest"):
+            await interaction.channel.send(f"{player['player_name']}, Pest: Goblins may not take Minor Alliances.")
+            return
         view = View()
         drawing = DrawHelper(game.gamestate)
         money = (player["money"] + player["science"] // FactionData.trade_value(player, "science")
@@ -45,6 +48,9 @@ class DiplomaticRelationsButtons:
     async def formMinorRelations(game: GamestateHelper, player, interaction: discord.Interaction,
                                  buttonID: str, player_helper: PlayerHelper):
         await interaction.message.delete()
+        if FactionData.has(player, "pest"):
+            await interaction.channel.send(f"{player['player_name']}, Pest: Goblins may not take Minor Alliances.")
+            return
         minor = buttonID.split("_")[1]
         if not game.formMinorSpeciesRelations(player, minor):
             await interaction.channel.send(f"{player['player_name']}, all your reputation slots are taken, so you"

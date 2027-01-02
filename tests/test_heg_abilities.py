@@ -21,14 +21,15 @@ def _combat_game(make_game, ships, attacker, defender, extra=None, players=None)
     }, game_id="aeb1")
 
 
-def test_solitary_hunter_boosts_a_lone_ship(make_game, no_random, run):
+def test_solitary_hunter_boosts_a_lone_ships_hit_but_not_its_initiative(make_game, no_random, run):
     # a later engagement round keeps Pounce out of the picture
     game = _combat_game(make_game, ["blue-int", "red-cru"], "blue", "red", {"engagementRound": 2})
     ships = game.gamestate["board"]["101"]["player_ships"]
-    assert Combat.getCombatantShipsBySpeed(game, "blue", ships, "101") == [(4, "int", 1)]
+    assert Combat.getCombatantShipsBySpeed(game, "blue", ships, "101") == [(2, "int", 1)]
+    assert Combat.getBothCombatantShipsBySpeed(game, ["red"], ["blue"], ships, "101") == [(2, "red"), (2, "blue")]
     # 5 + 1 (Solitary Hunter) makes a yellow die hit a shieldless cruiser
     no_random([5])
-    run(Combat.rollDice(game, "rollDice_101_blue_4_deleteMsg", FakeInteraction()))
+    run(Combat.rollDice(game, "rollDice_101_blue_2_deleteMsg", FakeInteraction()))
     assert game.gamestate["board"]["101"]["damage_tracker"]["red-cru"] == 1
 
 
@@ -36,36 +37,37 @@ def test_solitary_hunter_is_off_with_a_second_friendly_ship(make_game, no_random
     game = _combat_game(make_game, ["blue-int", "blue-cru", "red-cru"], "blue", "red",
                         {"engagementRound": 2})
     ships = game.gamestate["board"]["101"]["player_ships"]
-    assert Combat.getCombatantShipsBySpeed(game, "blue", ships, "101") == [(3, "int", 1), (2, "cru", 1)]
+    assert Combat.getCombatantShipsBySpeed(game, "blue", ships, "101") == [(2, "int", 1), (1, "cru", 1)]
     no_random([5])
-    run(Combat.rollDice(game, "rollDice_101_blue_3_deleteMsg", FakeInteraction()))
+    run(Combat.rollDice(game, "rollDice_101_blue_2_deleteMsg", FakeInteraction()))
     assert "damage_tracker" not in game.gamestate["board"]["101"]
 
 
 def test_pounce_hits_when_shooting_first_in_the_first_round(make_game, no_random, run):
-    game = _combat_game(make_game, ["blue-int", "blue-cru", "red-cru"], "blue", "red")
+    game = _combat_game(make_game, ["blue-int", "blue-cru", "red-cru"], "red", "blue")
     assert Combat.shooting_first(game, "101") == ["blue"]
     no_random([5])
-    run(Combat.rollDice(game, "rollDice_101_blue_3_deleteMsg", FakeInteraction()))
+    run(Combat.rollDice(game, "rollDice_101_blue_2_deleteMsg", FakeInteraction()))
     assert game.gamestate["board"]["101"]["damage_tracker"]["red-cru"] == 1
 
 
 def test_pounce_is_off_in_the_second_engagement_round(make_game, no_random, run):
-    game = _combat_game(make_game, ["blue-int", "blue-cru", "red-cru"], "blue", "red",
+    game = _combat_game(make_game, ["blue-int", "blue-cru", "red-cru"], "red", "blue",
                         {"engagementRound": 2})
     no_random([5])
-    run(Combat.rollDice(game, "rollDice_101_blue_3_deleteMsg", FakeInteraction()))
+    run(Combat.rollDice(game, "rollDice_101_blue_2_deleteMsg", FakeInteraction()))
     assert "damage_tracker" not in game.gamestate["board"]["101"]
 
 
 def test_pounce_needs_to_shoot_first(make_game):
-    game = _combat_game(make_game, ["blue-int", "blue-cru", "red-int"], "red", "blue")
+    game = _combat_game(make_game, ["blue-int", "blue-cru", "red-cru"], "red", "blue")
     # at equal initiative the defender fires first in this codebase
     assert Combat.shooting_first(game, "101") == ["blue"]
-    assert Combat.pounce_hit(game, "101", "blue", 3) == 1
-    slow = _combat_game(make_game, ["blue-int", "blue-cru", "red-cru"], "red", "blue")
-    assert Combat.shooting_first(slow, "101") == ["blue"]
-    assert Combat.pounce_hit(slow, "101", "red", 2) == 0  # Pounce is Hegemony only
+    assert Combat.pounce_hit(game, "101", "blue", 2) == 1
+    slow = _combat_game(make_game, ["blue-int", "blue-cru", "red-int"], "red", "blue")
+    assert Combat.shooting_first(slow, "101") == ["red"]
+    assert Combat.pounce_hit(slow, "101", "blue", 2) == 0
+    assert Combat.pounce_hit(slow, "101", "red", 3) == 0  # Pounce is Hegemony only
 
 
 def test_pounce_never_applies_to_the_missile_round(make_game):
@@ -316,7 +318,7 @@ def test_pounce_round_counter_survives_kurita_first_shot_phases(make_game, run):
                         players={"1": player_stats("kur", color="blue"),
                                  "2": player_stats("heg", color="red")})
     tile = game.gamestate["board"]["101"]
-    tile.update({"currentSpeed": 3, "currentRoller": "red"})
+    tile.update({"currentSpeed": 2, "currentRoller": "red"})
     run(Combat.promptNextSpeed(game, "101", FakeChannel("aeb1-actions"), False))
     assert tile["firstShotPhase"] == "kurita"
     assert tile["engagementRound"] == 1

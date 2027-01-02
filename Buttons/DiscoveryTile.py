@@ -264,7 +264,8 @@ class DiscoveryTileButtons:
             if discTile_data[disc]["material"] != 0:
                 await interaction.channel.send(player_helper.adjust_materials(discTile_data[disc]["material"]))
             if discTile_data[disc]["science"] != 0:
-                await interaction.channel.send(player_helper.adjust_science(discTile_data[disc]["science"]))
+                await interaction.channel.send(player_helper.adjust_science(
+                    FactionData.discovery_science(player_helper.stats, discTile_data[disc]["science"])))
             if discTile_data[disc]["money"] != 0:
                 await interaction.channel.send(player_helper.adjust_money(discTile_data[disc]["money"]))
             if discTile_data[disc]["any"] != 0:

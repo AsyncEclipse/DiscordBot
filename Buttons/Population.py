@@ -165,7 +165,7 @@ class PopulationButtons:
             await interaction.message.edit(view=PopulationButtons.getPopButtons(game, player))
         drawing = DrawHelper(game.gamestate)
         resourceType = typeOfPop.replace('adv', '')
-        income = player["population_track"][player[resourceType + "_pop_cubes"] - 1]
+        income = FactionData.income_track(player, resourceType)[player[resourceType + "_pop_cubes"] - 1]
         ships = game.gamestate["players"][game.get_player_from_color(player["color"])]["colony_ships"]
         asyncio.create_task(interaction.channel.send(f"Successfully added a {resourceType} population to tile {tile}. "
                                                      f"You now have an income of {str(income)} {resourceType}. {ships}"

@@ -55,6 +55,52 @@ class MoveButtons:
         return apt - moveCount + 1
 
     @staticmethod
+    def move_limit(player):
+        if player.get("passed"):
+            return 1 + FactionData.starbase_react_bonus(player)
+        return FactionData.action_apt(player, "move")
+
+    @staticmethod
+    def move_activation_error(player, moveCount, shipType=None, nested=False, symbiote=False):
+        """Why this move activation id cannot move a ship, or None when it may."""
+        if player.get("actionFinished"):
+            return "That action has already finished."
+        if nested or symbiote:
+            return None
+        if moveCount == 0:
+            if FactionData.has(player, "harvester"):
+                return None
+            return "That free move is no longer available."
+        if moveCount == 8:
+            if player.get("pulsarMove"):
+                return None
+            return "That free move is no longer available."
+        if moveCount < 1 or moveCount > MoveButtons.move_limit(player):
+            return "No move activations remain."
+        if player.get("moveActionActive") is False:
+            return "No Move action is active."
+        if "movesThisAction" in player and moveCount != int(player["movesThisAction"]) + 1:
+            return "That Move activation is no longer available."
+        if (shipType is not None and player.get("passed") and FactionData.starbase_react_bonus(player)
+                and moveCount == 2 and player.get("reactMoveNeedsStarbase")
+                and shipType not in ("starbase", "sb")):
+            return "The bonus react move is for Starbases only."
+        return None
+
+    @staticmethod
+    def getShipDestinations(game: GamestateHelper, player, origin: str, shipType: str):
+        """Tiles this ship type may move to from origin; Mobile Monasteries' Starbases stay on sectors they control."""
+        ship = PlayerShip(player, shipType)
+        tiles = MoveButtons.getTilesInRange(game, player, origin, ship.getRange(), ship.getJumpDrive())
+        tiles.discard(origin)
+        if shipType != "starbase" or not FactionData.has(player, "mobile_monasteries"):
+            return tiles
+        board = game.gamestate["board"]
+        if board[origin].get("owner") != player["color"]:
+            return set()
+        return {tile for tile in tiles if board[tile].get("owner") == player["color"]}
+
+    @staticmethod
     def getMovableShipsOfType(game: GamestateHelper, player, origin: str, shipType: str, moveCount=None):
         short = game.getShipShortName(shipType)
         shipName = f"{player['color']}-{short}"
@@ -195,10 +241,7 @@ class MoveButtons:
             await MoveButtons.sendMoveContinuation(game, player, interaction, moveCount - 1)
             return
         if (MoveButtons.getMovableShipsOfType(game, player, origin, shipType, moveCount) < 1
-                or destination not in MoveButtons.getTilesInRange(
-                    game, player, origin, PlayerShip(player, shipType).getRange(),
-                    PlayerShip(player, shipType).getJumpDrive())
-                or destination == origin):
+                or destination not in MoveButtons.getShipDestinations(game, player, origin, shipType)):
             await interaction.message.delete()
             await interaction.channel.send(f"The queued {Hive.ship_label(player, shipType)} can no longer move to "
                                            f"{game.get_tile_label(destination)}.")
@@ -248,11 +291,6 @@ class MoveButtons:
         if "_" in buttonID:
             moveCount = buttonID.split("_")[1]
         # 8 is the free-move sentinel a discovery tile starts; it spends no activation.
-        if not nested and int(moveCount) > FactionData.action_apt(player, "move") and int(moveCount) != 8:
-            if button:
-                await interaction.message.delete()
-            await MoveButtons.sendMoveContinuation(game, player, interaction, int(moveCount) - 1)
-            return
         if buttonID == "startMove":
             reset = player.pop("infinitePossibilitiesUsed", None) is not None
             reset = player.pop("moveActionCharged", None) is not None or reset
@@ -262,8 +300,26 @@ class MoveButtons:
                 player["herCrossUsed"] = False
                 player["herRaidCharged"] = False
                 reset = True
+            if button:
+                player["moveActionActive"] = True
+                player["movesThisAction"] = 0
+                player.pop("reactMoveNeedsStarbase", None)
+                reset = True
             if reset:
                 game.update()
+        elif not nested:
+            error = MoveButtons.move_activation_error(player, int(moveCount))
+            if error:
+                if int(moveCount) > FactionData.action_apt(player, "move") and int(moveCount) != 8 \
+                        and not player.get("passed"):
+                    if button and interaction.message is not None:
+                        await interaction.message.delete()
+                    await MoveButtons.sendMoveContinuation(game, player, interaction, int(moveCount) - 1)
+                    return
+                if button and interaction.message is not None:
+                    await interaction.message.delete()
+                await interaction.followup.send(error, ephemeral=True)
+                return
         if not nested and len(buttonID.split("_")) > 2 and not raid_resume:
             ship_filter = buttonID.split("_")[2]
         view = View()
@@ -449,9 +505,7 @@ class MoveButtons:
             else:
                 await interaction.channel.send(f"No {Hive.ship_label(player, shipType)}s can move from {game.get_tile_label(originT)} right now.")
             return
-        tiles = MoveButtons.getTilesInRange(game, player, originT, shipRange, ship.getJumpDrive())
-        if originT in tiles:
-            tiles.remove(originT)
+        tiles = MoveButtons.getShipDestinations(game, player, originT, shipType)
         # Discord caps a view at 25 children, so the action buttons below need their slots reserved.
         action_buttons = 2 if nested or int(moveCount) > 1 else 1
         first_page_size = 25 - action_buttons
@@ -498,6 +552,7 @@ class MoveButtons:
         moveCount = int(buttonID.split("_")[4])
         player_color = player["color"]
         shipName = f"{player_color}-{game.getShipShortName(shipType)}"
+        nested = "herRegroup" in buttonID
         symbiote = moveCount == 0 and FactionData.has(player, "symbiotes")
         if symbiote:
             offer = player.get("hiveSymbiote", {})
@@ -507,6 +562,38 @@ class MoveButtons:
                     or not MoveButtons.getMovableShipsOfType(game, player, originT, shipType)):
                 await interaction.followup.send("That Symbiote move is no longer available.", ephemeral=True)
                 return
+        error = MoveButtons.move_activation_error(player, moveCount, shipType, nested, symbiote)
+        if error:
+            await interaction.followup.send(error, ephemeral=True)
+            return
+        if not symbiote:
+            board = game.gamestate["board"]
+            if (originT not in board or destination not in board
+                    or "player_ships" not in board[originT] or "player_ships" not in board[destination]):
+                await interaction.followup.send("That move is no longer available.", ephemeral=True)
+                return
+            count = int(moveCount) if not nested else None
+            if MoveButtons.getMovableShipsOfType(game, player, originT, shipType, count) < 1:
+                await interaction.followup.send(
+                    f"No {Hive.ship_label(player, shipType)}s can move from {game.get_tile_label(originT)} right now.",
+                    ephemeral=True)
+                return
+            mobile_starbase = shipType in ("starbase", "sb") and FactionData.has(player, "mobile_monasteries")
+            if mobile_starbase and (board[originT].get("owner") != player["color"]
+                                    or board[destination].get("owner") != player["color"]):
+                await interaction.followup.send(
+                    f"That {Hive.ship_label(player, shipType)} cannot move to {game.get_tile_label(destination)}.",
+                    ephemeral=True)
+                return
+            # Bare unit-test boards may skip orientation/adjacency; only check when a legal move exists.
+            if (board[originT].get("adjacent") != []
+                    and "orientation" in board[originT] and "orientation" in board[destination]):
+                destinations = MoveButtons.getShipDestinations(game, player, originT, shipType)
+                if destinations and destination not in destinations:
+                    await interaction.followup.send(
+                        f"That {Hive.ship_label(player, shipType)} cannot move to {game.get_tile_label(destination)}.",
+                        ephemeral=True)
+                    return
         await MoveButtons.expireSymbiotes(game, player, interaction.channel)
         if one_move_per_ship(player) and 1 <= moveCount <= FactionData.action_apt(player, "move"):
             if MoveButtons.getMovableShipsOfType(game, player, originT, shipType, moveCount) < 1:
@@ -522,6 +609,9 @@ class MoveButtons:
         what = (f"Symbiote teleport: moved {'an' if shown[0] in 'AEIOU' else 'a'} {shown}"
                 if moveCount == 0 and FactionData.has(player, "symbiotes")
                 else f"Moved a {Hive.ship_label(player, shipType)}")
+        if moveCount == 2 and shipType == "starbase" and FactionData.starbase_react_bonus(player) \
+                and buttonID.endswith("_sb"):
+            what += " (Mobile Monasteries bonus)"
         await interaction.channel.send(f"{player['player_name']} {what} from "
                                        f"{game.get_tile_label(originT)} to {game.get_tile_label(destination)}.",
                                        file=await asyncio.to_thread(drawing.board_tile_image_file, destination))
@@ -604,7 +694,6 @@ class MoveButtons:
             if game.gamestate["board"][destination]["disctile"] > 0:
                 await DiscoveryTileButtons.exploreDiscoveryTile(game, destination, interaction, player)
 
-        nested = "herRegroup" in buttonID
         if nested:
             player_helper.stats["herCrossUsed"] = True
         elif moveCount == 1:
@@ -612,8 +701,14 @@ class MoveButtons:
             raid_charged = player.pop("herRaidCharged", False)
             if not (cog_charged or raid_charged):
                 player_helper.spend_influence_on_action("move")
-        if nested or moveCount == 1:
-            game.update_player(player_helper)
+        if not nested and 1 <= moveCount <= FactionData.action_apt(player, "move"):
+            player_helper.stats["movesThisAction"] = moveCount
+            if player.get("passed") and FactionData.starbase_react_bonus(player):
+                if moveCount == 1:
+                    player_helper.stats["reactMoveNeedsStarbase"] = shipType not in ("starbase", "sb")
+                elif moveCount == 2:
+                    player_helper.stats["reactMoveNeedsStarbase"] = False
+        game.update_player(player_helper)
         player_helper.specifyDetailsOfAction(f"Moved a {Hive.ship_label(player, shipType)} from {originT} to {destination}.")
         game.update_player(player_helper)
         if symbiote:  # the carrier already paid for this move
@@ -703,6 +798,14 @@ class MoveButtons:
         if moveCount > 0 and FactionData.action_apt(player, "move") > moveCount and not player.get("passed"):
             view.add_item(Button(label="Move an additional ship", style=discord.ButtonStyle.green,
                                  custom_id=f"FCID{player['color']}_startMove_{moveCount + 1}"))
+        if moveCount == 1 and FactionData.starbase_react_bonus(player):
+            if game.getShipShortName(shipType) == "sb":
+                if MoveButtons.getListOfUnpinnedShipTiles(game, player, "all"):
+                    view.add_item(Button(label="Move an additional ship", style=discord.ButtonStyle.green,
+                                         custom_id=f"FCID{player['color']}_startMove_2"))
+            elif MoveButtons.getListOfUnpinnedShipTiles(game, player, "sb"):
+                view.add_item(Button(label="Move a Starbase (bonus)", style=discord.ButtonStyle.green,
+                                     custom_id=f"FCID{player['color']}_startMove_2_sb"))
         if (queue_remaining > 0 and moveCount > 0 and FactionData.action_apt(player, "move") > moveCount
                 and not player.get("passed")):
             view.add_item(Button(label=f"Move next queued {Hive.ship_label(player, shipType)} to {destination_label}"

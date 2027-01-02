@@ -48,7 +48,7 @@ ANSWER_BUTTONS = ("selectDiscTile", "exploreDiscoveryTile", "keepDiscForPoints",
                   "wolfPack", "cheapestTech", "shiftPortDone", "phaseModuleDone", "phaseModuleNone", "phaseBombing", "nineLives", "gnatsSacrifice",
                   "lyraReroll", "lyraDecline",
                   "preGameOrbital", "midasNeutralPop", "declineSetupTech", "saveDiscoveryPart", "gain3resource",
-                  "finishSetupResources", "placeHarvester", "harvesterResource")
+                  "finishSetupResources", "placeHarvester", "harvesterResource", "declineFreeTech")
 
 
 async def acknowledge(interaction):
@@ -227,6 +227,12 @@ class ButtonListener(commands.Cog):
                                                 ephemeral=True)
                 return
 
+        if (customID == "deleteMsg" and player is not None
+                and player.get("researchOwed", 0) > 0):
+            await interaction.followup.send(f"{interaction.user.mention}, you still owe "
+                                            f"{player['researchOwed']} Science for your research; pay it"
+                                            " with the trade buttons first.", ephemeral=True)
+            return
         # Save buttons already posted before the setup phase used the generic delete id.
         if customID == "deleteMsg" and any(
                 getattr(button, "label", None) == "Save For Future Upgrade Action"
@@ -358,6 +364,10 @@ class ButtonListener(commands.Cog):
             task_result = await ResearchButtons.cheapestTech(game, player, player_helper, interaction, customID)
         elif customID.startswith("declineSetupTech"):
             task_result = await PreGameButtons.declineSetupTech(game, player, interaction)
+        elif customID == "declineFreeTech":
+            player.pop("freeTechOffer", None)
+            game.update_player(player_helper)
+            await interaction.message.delete()
         elif customID.startswith("placeWarpPortal"):
             await ResearchButtons.placeWarpPortal(interaction, game, player, customID)
             task_result = True
