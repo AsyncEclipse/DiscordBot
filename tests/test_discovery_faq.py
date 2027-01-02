@@ -12,7 +12,9 @@ import pytest
 from Buttons.DiscoveryTile import DiscoveryTileButtons
 from Buttons.Influence import InfluenceButtons
 from Buttons.Turn import TurnButtons
+from commands.tile_commands import TileCommands
 from helpers.CombatHelper import Combat
+from helpers.DrawHelper import DrawHelper
 from helpers.PlayerHelper import PlayerHelper
 from tests.fakes import FakeChannel, FakeInteraction, POS, board_tile, buttons, offered_ids, players, reload
 
@@ -225,6 +227,55 @@ class TestUpkeepWaitsForDiscoveryTiles:
         run(TurnButtons.runUpkeep(game, inter))
 
         assert ran == []
+
+
+@pytest.mark.parametrize("recovery", ["command", "upkeep"])
+@pytest.mark.parametrize("faction, deck, fail_on", [
+    ("hyd", ["mog"], 1), ("atl", ["som", "jud"], 1), ("atl", ["som", "jud"], 2),
+])
+def test_render_failure_keeps_discovery_choices_recoverable(start_game, run, press, monkeypatch,
+                                                          recovery, faction, deck, fail_on):
+    game, channel = start_game(factions=[faction, "eri"])
+    game.addDiscTile("201")
+    game.gamestate["discTiles"] = list(deck)
+    for player in game.gamestate["players"].values():
+        player["passed"] = True
+    game.update()
+    rendered = []
+
+    def fail_render(drawing, name):
+        rendered.append(name)
+        if len(rendered) == fail_on:
+            raise OSError("Discovery image unavailable")
+
+    monkeypatch.setattr(DrawHelper, "show_disc_tile", fail_render)
+    command = TileCommands(None)
+    with pytest.raises(OSError, match="Discovery image unavailable"):
+        run(command.explore_discovery_tile.callback(command, FakeInteraction(channel, user_id=1), "201"))
+
+    state = reload(game)
+    assert state.gamestate["board"]["201"]["disctile"] == 0
+    assert state.gamestate["discTiles"] == []
+    assert len(state.gamestate["pendingDiscoveryPrompts"]["201"]["buttons"]) == 2
+    if recovery == "command":
+        run(command.explore_discovery_tile.callback(command, FakeInteraction(channel, user_id=1), "201"))
+    else:
+        press(channel, 1, "runUpkeep")
+        assert "Discovery tiles still have to be claimed or chosen" in channel.sent[-1][0]
+    assert len(rendered) == fail_on
+    if faction == "atl":
+        assert "FCIDblue_selectDiscTile_som_jud_201" in buttons(channel)
+        assert "FCIDblue_selectDiscTile_jud_som_201" in buttons(channel)
+        press(channel, 1, "FCIDblue_selectDiscTile_som_jud_201")
+    press(channel, 1, "FCIDblue_keepDiscForPoints_201")
+
+    state = reload(game)
+    assert state.get_player(1)["disc_tiles_for_points"] == 1
+    assert state.gamestate["discTiles"] == []
+    assert state.gamestate.get("discTilesDiscard", []) == (["jud"] if faction == "atl" else [])
+    assert not state.gamestate.get("pendingDiscChoices")
+    assert not state.gamestate.get("pendingDiscoveryResolutions")
+    assert not state.gamestate.get("pendingDiscoveryPrompts")
 
 
 @pytest.mark.parametrize("faction, deck", [("hyd", ["som"]), ("atl", ["som", "jud"])])

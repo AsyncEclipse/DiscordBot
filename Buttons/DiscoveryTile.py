@@ -18,7 +18,7 @@ class DiscoveryTileButtons:
                    for track in tracks)
 
     @staticmethod
-    async def sendPendingPrompt(game: GamestateHelper, tile, channel, content, view, **kwargs):
+    async def sendPendingPrompt(game: GamestateHelper, tile, channel, content, view, disc_names=(), **kwargs):
         prompts = game.gamestate.setdefault("pendingDiscoveryPrompts", {})
         previous = prompts.get(tile, {})
         if previous.get("message_id"):
@@ -27,6 +27,10 @@ class DiscoveryTileButtons:
             {"label": button.label, "style": button.style.value, "custom_id": button.custom_id}
             for button in view.children]}
         game.update()
+        # Save every choice before rendering so an image failure can be retried without redrawing.
+        if disc_names:
+            drawing = DrawHelper(game.gamestate)
+            kwargs["files"] = [await asyncio.to_thread(drawing.show_disc_tile, name) for name in disc_names]
         message = await channel.send(content, view=view, **kwargs)
         prompts[tile]["message_id"] = message.id
         game.update()
@@ -91,8 +95,6 @@ class DiscoveryTileButtons:
         discName = discTile_data[disc]["name"]
         game.gamestate.setdefault("pendingDiscoveryResolutions", {})[tile] = player["color"]
         game.update()
-        drawing = DrawHelper(game.gamestate)
-        file = await asyncio.to_thread(drawing.show_disc_tile, discName)
         msg = (f"{player['player_name']} you explored a discovery tile and found a {discName}. "
                "You may keep it for 2 points at the end of the game or use it for its ability.")
 
@@ -107,7 +109,8 @@ class DiscoveryTileButtons:
             view.add_item(Button(label="Use it for its ability", style=discord.ButtonStyle.green,
                                  custom_id=f"FCID{player['color']}_usedDiscForAbility_{disc}_{tile}"))
         view.add_item(Button(label="Get 2 Points", style=discord.ButtonStyle.red, custom_id=f"FCID{player['color']}_keepDiscForPoints_{tile}"))
-        await DiscoveryTileButtons.sendPendingPrompt(game, tile, interaction.channel, msg, view, file=file)
+        await DiscoveryTileButtons.sendPendingPrompt(game, tile, interaction.channel, msg, view,
+                                                     disc_names=(discName,))
 
     @staticmethod
     async def exploreDiscoveryTile(game: GamestateHelper, tile: str, interaction: discord.Interaction, player):
@@ -138,16 +141,14 @@ class DiscoveryTileButtons:
                 view = View()
                 with open("data/discoverytiles.json") as f:
                     discTile_data = json.load(f)
-                drawing = DrawHelper(game.gamestate)
-                files = []
                 for choice, other in [(choices[0], choices[1]), (choices[1], choices[0])]:
                     choice_data = discTile_data[choice]
                     view.add_item(Button(label=choice_data["name"], style=discord.ButtonStyle.green,
                                          custom_id=f"FCID{player['color']}_selectDiscTile_{choice}_{other}_{tile}"))
-                    files.append(await asyncio.to_thread(drawing.show_disc_tile, choice_data["name"]))
                 await DiscoveryTileButtons.sendPendingPrompt(game, tile, interaction.channel,
                     f"{player['player_name']} drew two discovery tiles. Choose one to resolve;"
-                    " the other is discarded.", view, files=files)
+                    " the other is discarded.", view,
+                    disc_names=[discTile_data[choice]["name"] for choice in choices])
                 return True
             disc = choices[0]
         else:
