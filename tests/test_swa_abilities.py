@@ -26,19 +26,18 @@ def _swarm(**overrides):
 
 # ---- Larval Hive: orbital cubes are gold, ships need an orbital ----
 
-def test_pre_game_orbital_task_is_offered_and_takes_only_gold(make_game, run):
+def test_pre_game_orbital_takes_gold_without_asking(make_game, run):
     game = make_game({"players": {"1": _swarm()},
                       "board": {"101": {"owner": "blue", "sector": "258", "disctile": 0,
                                         "player_ships": ["blue-orb", "blue-int"]}}})
     player = game.get_player(1)
     assert PreGameButtons.tasksForPlayer(player) == ["orbital_pop"]
     channel = FakeChannel()
-    assert run(PreGameButtons.offerExilesOrbital(game, player, FakeInteraction(channel), "101"))
-    assert list(buttons(channel)) == ["FCIDblue_preGameOrbital_money"]
-    interaction = FakeInteraction(channel)
-    assert not run(PreGameButtons.placeExilesOrbital(game, player, interaction, "preGameOrbital_science"))
+    # a game started before gold was automatic still has the button, which takes no science
+    assert not run(PreGameButtons.placeExilesOrbital(game, player, FakeInteraction(channel), "preGameOrbital_science"))
     assert reload(game).gamestate["board"]["101"].get("orbital_pop") is None
-    assert run(PreGameButtons.placeExilesOrbital(game, player, FakeInteraction(channel), "preGameOrbital_money"))
+    assert not run(PreGameButtons.offerExilesOrbital(game, player, FakeInteraction(channel), "101"))
+    assert not buttons(channel)
     state = reload(game)
     assert state.gamestate["board"]["101"]["orbital_pop"] == [1]
     assert state.get_player(1)["money_pop_cubes"] == 11 and state.get_player(1)["colony_ships"] == 4
